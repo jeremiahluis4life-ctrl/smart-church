@@ -1,0 +1,818 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { defaultSettings, describeTheme, sectionTone, seedSongs, seedThemes, songSlides, THEME_RENAMES, THEMES_RETIRED, uid, isScriptureLabel, type Background, type Schedule, type ServiceItem, type Settings, type Slide, type Song, type Theme } from './data'
+import { SongEditor, TextEditor, ThemeEditor } from './Editors'
+import { Library, type AddItem } from './Library'
+import { useObs } from './obs'
+import { countdownLeft, Mark, Screen } from './Screen'
+import { SettingsPanel, type Usage } from './Settings'
+import { autoDimFor, download, media, mmss, publishLive, useMediaUrl, useNow, useOnline, usePresenter, useRemoteCommands, useSaved, type Live, type MediaInfo, type Mode } from './store'
+import { Icon, type IconName } from './icons'
+import { Lightbox } from './Lightbox'
+import { Dropdown, Preloader, ProgressBar, Resizer, Seg, Sheet, useToast } from './ui'
+
+type Pane = 'library' | 'service' | 'slides' | 'live'
+type At = { itemId: string; index: number } | null
+
+export default function App() {
+  const [songs, setSongs] = useSaved<Song[]>('songs', seedSongs)
+  const [themes, setThemes] = useSaved<Theme[]>('themes', seedThemes)
+  const [themesV2, setThemesV2] = useSaved('themesV2', false)
+  const [settings, setSettings] = useSaved<Settings>('settings', defaultSettings)
+  const [schedules, setSchedules] = useSaved<Schedule[]>('schedules', [{ id: 'main', name: 'Sunday Service', items: [] }])
+  const [scheduleId, setScheduleId] = useSaved('scheduleId', 'main')
+  const [usage, setUsage] = useSaved<Usage[]>('usage', [])
+  const [selectedId, setSelectedId] = useSaved<string | null>('selected', null)
+  const [liveAt, setLiveAt] = useSaved<At>('liveAt', null)
+  const [previewAt, setPreviewAt] = useState<At>(null)
+  const [audioAt, setAudioAt] = useState<At>(null)
+  const [mode, setMode] = useSaved<Mode>('mode', 'normal') // Logo/Black/Clear survive a reload until turned off
+  // Everything on the screens is saved, so reloading the presenter mid-service doesn't blank the projector.
+  const [alert, setAlert] = useSaved('alert', '')
+  const [alertStyle, setAlertStyle] = useSaved<Live['alertStyle']>('alertStyle', 'banner')
+  const [alertPlace, setAlertPlace] = useSaved<NonNullable<Live['alertPlace']>>('alertPlace', 'bottom')
+  const [alertSize, setAlertSize] = useSaved<NonNullable<Live['alertSize']>>('alertSize', 'm')
+  const [stageMsg, setStageMsg] = useSaved('stageMsg', '')
+  const [startedAt, setStartedAt] = useSaved('startedAt', Date.now())
+  const [serviceStart, setServiceStart] = useSaved<number | undefined>('serviceStart', undefined)
+  const [video, setVideo] = useState<Live['video']>({ playing: true, token: 0, muted: false })
+  const [mediaList, setMediaList] = useState<MediaInfo[]>([])
+  const [mediaReady, setMediaReady] = useState(false)
+  const [fontsReady, setFontsReady] = useState(false)
+  const [pane, setPane] = useState<Pane>('slides')
+  const [editing, setEditing] = useState<'song' | 'newSong' | 'text' | 'theme' | 'newTheme' | null>(null)
+  const [sheet, setSheet] = useState(false)
+  const [sent, setSent] = useSaved<{ slide: Slide; theme: Theme; bg?: Background } | null>('sent', null)
+  const [zoom, setZoom] = useState<{ itemId: string; index: number; edit?: boolean } | null>(null)
+  const [layout, setLayout] = useSaved('layout', LAYOUT)
+  const [notify, toastView] = useToast()
+  const [presenter, takeOver] = usePresenter()
+  const online = useOnline()
+  const obs = useObs()
+
+  useEffect(() => {
+    media.all().then(rows => setMediaList(rows.map(({ blob: _, ...info }) => info)), () => notify('Media storage is unavailable in this browser')).finally(() => setMediaReady(true))
+    document.fonts.ready.then(() => setFontsReady(true))
+  }, [notify])
+  useEffect(() => {
+    document.documentElement.dataset.ui = settings.ui
+  }, [settings.ui])
+
+  // One-time move to the 5 plainly named built-in styles; styles you renamed or use are left alone.
+  useEffect(() => {
+    if (themesV2) return
+    const used = new Set(schedules.flatMap(s => s.items.map(i => i.themeId)))
+    setThemes(all => all.filter(t => !THEMES_RETIRED.includes(t.id) || used.has(t.id)).map(t => (THEME_RENAMES[t.id]?.[0] === t.name ? { ...t, name: THEME_RENAMES[t.id][1] } : t)))
+    // Song credit lines are off by request; take them off songs already in services too.
+    setSettings(st => ({ ...st, copyright: 'none' }))
+    setSchedules(all => all.map(sc => ({ ...sc, items: sc.items.map(i => (i.kind === 'song' ? { ...i, slides: i.slides.map(sl => (sl.kind === 'text' && sl.footer ? { ...sl, footer: undefined } : sl)) } : i)) })))
+    setThemesV2(true)
+  }, [themesV2, schedules, setThemes, setThemesV2, setSettings, setSchedules])
+  const schedule = schedules.find(s => s.id === scheduleId) ?? schedules[0]
+  const service = schedule.items
+  const setService = useCallback((f: (s: ServiceItem[]) => ServiceItem[]) => setSchedules(all => all.map(s => (s.id === schedule.id ? { ...s, items: f(s.items) } : s))), [schedule.id, setSchedules])
+
+  const themeOf = (item?: ServiceItem) => themes.find(t => t.id === item?.themeId) ?? themes[0]
+  const slideAt = (at: At) => (at ? service.find(i => i.id === at.itemId)?.slides[at.index] ?? null : null)
+  const selected = service.find(i => i.id === selectedId) ?? service.find(i => i.kind !== 'header')
+  const liveItem = service.find(i => i.id === liveAt?.itemId)
+  // The screen keeps exactly what was sent; edits to the live item wait until it is sent again.
+  const liveSlide = liveAt && sent ? sent.slide : null
+  const liveTheme = sent?.theme ?? themeOf(liveItem)
+  const liveBg = sent ? sent.bg : liveItem?.bg
+  const liveStale = !!(liveItem && sent && (liveItem.bg !== sent.bg || themeOf(liveItem) !== sent.theme || slideAt(liveAt) !== sent.slide))
+  const nextPos = step(service, liveAt, 1)
+  const nextItem = service.find(i => i.id === nextPos?.itemId)
+  const nextSlide = slideAt(nextPos)
+  const [stageAt, setStageAt] = useSaved<{ itemId: string; index: number; startedAt: number } | null>('stageAt', null)
+  const stageItem = stageAt ? service.find(i => i.id === stageAt.itemId) : undefined
+  const stageSlide = stageAt && stageItem?.slides[stageAt.index] ? { slide: stageItem.slides[stageAt.index], theme: themeOf(stageItem), bg: stageItem.bg, title: stageItem.title, startedAt: stageAt.startedAt } : null
+
+  useEffect(() => {
+    if (!presenter) return // another window is driving the screens
+    publishLive({
+      slide: liveSlide?.kind === 'audio' ? null : liveSlide, next: nextSlide, theme: liveTheme, bg: liveBg, mode, alert, alertStyle, alertPlace, alertSize, stageMsg, stageSlide,
+      notes: liveItem?.notes ?? '', title: liveItem?.title ?? '', startedAt, serviceStart, transition: settings.transition, video,
+      logoId: settings.logoId, logoPosition: settings.logoPosition, logoSize: settings.logoSize, videoControls: settings.videoControls, churchName: settings.churchName, items: service.filter(i => i.slides.length && i.kind !== 'audio').map(i => ({ id: i.id, title: i.title })),
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [presenter, liveSlide, liveTheme, liveBg, nextSlide, liveItem, themes, mode, alert, alertStyle, alertPlace, alertSize, stageMsg, stageSlide, startedAt, serviceStart, settings, video, service])
+
+  const goLive = (itemId: string, index: number) => {
+    const item = service.find(i => i.id === itemId)
+    const slide = item?.slides[index]
+    if (!item || !slide) return
+    if (slide.kind === 'audio') return setAudioAt({ itemId, index }) // audio plays under slides; never replaces the screen
+    setLiveAt({ itemId, index })
+    setSent({ slide, theme: themeOf(item), bg: item.bg })
+    setStartedAt(Date.now())
+    setServiceStart(s => s ?? Date.now())
+    setVideo(v => ({ ...v, playing: true }))
+    if (mode === 'black' || mode === 'clear') setMode('normal')
+    const today = new Date().toISOString().slice(0, 10)
+    if (item.kind === 'song' && item.songId && !usage.some(u => u.songId === item.songId && u.date === today)) {
+      const song = songs.find(s => s.id === item.songId)
+      setUsage([...usage, { songId: item.songId, title: item.title, ccli: song?.ccli, date: today }])
+    }
+  }
+  const move = (dir: 1 | -1) => {
+    const first = service.find(i => i.slides.length && i.kind !== 'audio')
+    const pos = liveAt ? step(service, liveAt, dir) : first && { itemId: first.id, index: 0 }
+    if (!pos) return
+    goLive(pos.itemId, pos.index)
+    setSelectedId(pos.itemId)
+  }
+  const moveRef = useRef(move)
+  moveRef.current = move
+  // A countdown goes to the next slide at zero, unless you pressed "Stay here" (or it had already ended when it went live).
+  const [stayAt, setStayAt] = useState(0)
+  const autoNext = presenter && liveSlide?.kind === 'countdown' && liveSlide.next !== false && !!nextPos && stayAt !== startedAt && countdownLeft(liveSlide, startedAt, Date.now()) > 0
+  useEffect(() => {
+    if (!autoNext || liveSlide?.kind !== 'countdown') return
+    const t = setTimeout(() => moveRef.current(1), countdownLeft(liveSlide, startedAt, Date.now()) + 300)
+    return () => clearTimeout(t)
+  }, [autoNext, liveSlide, startedAt])
+  const toggle = (m: Mode) => setMode(cur => (cur === m ? 'normal' : m))
+  const clickSlide = (itemId: string, index: number) => (settings.previewFirst ? setPreviewAt({ itemId, index }) : goLive(itemId, index))
+  const takePreview = () => previewAt && goLive(previewAt.itemId, previewAt.index)
+
+  const addItem: AddItem = item => {
+    const themeId = item.themeId ?? (item.kind === 'scripture' ? settings.scriptureTheme : settings.songTheme)
+    const full: ServiceItem = { ...item, id: uid(), themeId: themes.some(t => t.id === themeId) ? themeId : themes[0].id }
+    setService(s => [...s, full])
+    if (full.kind !== 'header') setSelectedId(full.id)
+    if (full.kind === 'audio') setAudioAt({ itemId: full.id, index: 0 }) // ready in Live, paused
+    if (full.kind === 'text' && full.slides.length === 1 && full.slides[0].kind === 'text' && !full.slides[0].text) { setEditing('text'); setPane('slides') } // blank text: start typing
+    notify(`Added “${item.title}”`)
+  }
+  const updateItem = (id: string, p: Partial<ServiceItem>) => setService(s => s.map(i => (i.id === id ? { ...i, ...p } : i)))
+  // Text items are rebuilt from `source` when edited as a whole, so keep it in step.
+  const setSlides = (item: ServiceItem, slides: Slide[]) => updateItem(item.id, item.kind === 'text' ? { slides, source: slides.map(s => (s.kind === 'text' ? s.text : '')).join('\n\n') } : { slides })
+  /** Save one slide. Song slides save into the song, so re-adding it or Edit lyrics keeps the change. */
+  const saveSlide = (item: ServiceItem, i: number, slide: Slide) => {
+    const old = item.slides[i]
+    const song = item.kind === 'song' ? songs.find(x => x.id === item.songId) : undefined
+    if (song && old?.kind === 'text' && slide.kind === 'text' && old.text.trim() && song.lyrics.includes(old.text)) {
+      const updated = { ...song, lyrics: song.lyrics.split(old.text).join(slide.text) }
+      setSongs(all => all.map(x => (x.id === song.id ? updated : x)))
+      setService(all => all.map(x => (x.songId === song.id ? { ...x, slides: songSlides(updated, settings) } : x)))
+      return notify('Lyrics saved to the song')
+    }
+    setSlides(item, item.slides.map((s, j) => (j === i ? slide : s)))
+    notify(song ? 'Slide saved for this service' : 'Slide saved')
+  }
+  const applyBg = async (bg: Background | undefined) => {
+    if (!selected) return notify('Pick a service item first')
+    if (bg?.type === 'media' && bg.dim === undefined) {
+      const row = await media.get(bg.mediaId).catch(() => undefined)
+      bg = { ...bg, dim: row ? await autoDimFor(row.blob) : 0.35 }
+    }
+    updateItem(selected.id, { bg })
+    const isLive = selected.id === liveAt?.itemId
+    notify(bg ? `Background set for “${selected.title}”${isLive ? '. The screen updates when you press Update live.' : ''}` : 'Using the style’s background')
+  }
+
+  // ---- Inputs: keyboard, clickers, remote, Stream Deck, MIDI ----
+  const actions = useRef({ move, toggle, takePreview, goLive, setVideo, setEditing, setSheet, presenter })
+  actions.current = { move, toggle, takePreview, goLive, setVideo, setEditing, setSheet, presenter }
+  const runCmd = useCallback(({ cmd, itemId }: { cmd: string; itemId?: string }) => {
+    const a = actions.current
+    if (!a.presenter) return
+    if (cmd === 'next') a.move(1)
+    else if (cmd === 'prev') a.move(-1)
+    else if (cmd === 'black' || cmd === 'clear' || cmd === 'logo') a.toggle(cmd)
+    else if (cmd === 'goto' && itemId) a.goLive(itemId, 0)
+  }, [])
+  useRemoteCommands(runCmd)
+
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const a = actions.current
+      if (e.key === 'Escape') return a.setEditing(null), a.setSheet(false)
+      if ((e.target as HTMLElement).closest?.('input, textarea, [contenteditable], [role="menu"]') || e.metaKey || e.ctrlKey || e.altKey) return
+      const k = e.key.toLowerCase()
+      if (['arrowright', 'arrowdown', ' ', 'pagedown'].includes(k)) a.move(1)
+      else if (['arrowleft', 'arrowup', 'pageup'].includes(k)) a.move(-1)
+      else if (k === 'enter') a.takePreview()
+      else if (k === 'b' || k === 'c' || k === 'l') a.toggle(({ b: 'black', c: 'clear', l: 'logo' } as const)[k])
+      else if (k === 'p') a.setVideo(v => ({ ...v, playing: !v.playing }))
+      else return
+      e.preventDefault()
+    }
+    addEventListener('keydown', on)
+    return () => removeEventListener('keydown', on)
+  }, [])
+
+  useEffect(() => {
+    if (!settings.midi || !('requestMIDIAccess' in navigator)) return
+    let access: MIDIAccess | undefined
+    const map: Record<number, string> = { 60: 'next', 59: 'prev', 61: 'black', 62: 'clear', 63: 'logo' }
+    const onMsg = (e: MIDIMessageEvent) => {
+      const [status, note, vel] = e.data ?? []
+      if ((status & 0xf0) === 0x90 && vel > 0 && map[note]) runCmd({ cmd: map[note] })
+    }
+    navigator.requestMIDIAccess().then(a => {
+      access = a
+      a.inputs.forEach(i => (i.onmidimessage = onMsg))
+    }, () => notify('MIDI access was blocked'))
+    return () => access?.inputs.forEach(i => (i.onmidimessage = null))
+  }, [settings.midi, runCmd, notify])
+
+  const editingSong = selected?.kind === 'song' ? songs.find(s => s.id === selected.songId) : undefined
+
+  return (
+    <div className="app" data-pane={pane} style={{ '--w-lib': `${layout.lib}px`, '--w-svc': `${layout.svc}px`, '--w-live': `${layout.live}px` } as React.CSSProperties}>
+      <Preloader steps={[true, fontsReady, mediaReady]} />
+      <header className="topbar">
+        <div className="brand"><Mark /> Smart Church</div>
+        <div className="topbar__status">
+          {!online && <span className="pill" title="Everything except streaming and online backgrounds keeps working">Offline</span>}
+          {obs.streaming && <OnAir since={obs.streamSince} />}
+          {obs.recording && <span className="pill pill--live">● Rec</span>}
+          {mode !== 'normal' && <span className="pill pill--warn">Screen: {mode}</span>}
+          <button className="btn btn--ghost btn--sm" onClick={() => setSheet(true)}><Icon name="settings" size={14} /> Settings</button>
+        </div>
+        <ProgressBar />
+      </header>
+
+      <Panel className="p-library" title="Library" resize={<Resizer side="right" label="Resize library" min={240} max={440} value={layout.lib} onChange={lib => setLayout(l => ({ ...l, lib }))} onReset={() => setLayout(l => ({ ...l, lib: LAYOUT.lib }))} />}>
+        <Library songs={songs} setSongs={setSongs} mediaList={mediaList} setMediaList={setMediaList} addItem={addItem} notify={notify} settings={settings} onApplyBg={applyBg} onEditNew={() => setEditing('newSong')} />
+      </Panel>
+
+      <Panel className="p-service" title={schedule.name} sub={`${plural(service.filter(i => i.kind !== 'header').length, 'item')}${liveItem ? ` · on item ${Math.max(0, service.filter(i => i.kind !== 'header').findIndex(i => i.id === liveItem.id)) + 1}` : ''}`} resize={<Resizer side="right" label="Resize service list" min={190} max={380} value={layout.svc} onChange={svc => setLayout(l => ({ ...l, svc }))} onReset={() => setLayout(l => ({ ...l, svc: LAYOUT.svc }))} />} aside={
+        <ScheduleMenu schedules={schedules} current={schedule} setSchedules={setSchedules} setScheduleId={setScheduleId} notify={notify} />
+      }>
+        <ServiceList service={service} setService={setService} selectedId={selected?.id} liveId={liveAt?.itemId} notify={notify}
+          onSelect={id => {
+            setSelectedId(id); setEditing(null)
+            if (service.find(i => i.id === id)?.kind === 'audio') { setAudioAt({ itemId: id, index: 0 }); setPane('live') } else setPane('slides')
+          }} />
+      </Panel>
+
+      <Panel className="p-slides" title={selected?.title ?? 'Slides'} aside={selected && !editing && selected.kind !== 'audio' && (
+        <>
+          <StyleMenu themes={themes} value={selected.themeId} usage={id => service.filter(i => i.themeId === id && i.kind !== 'header').length} onChange={themeId => updateItem(selected.id, { themeId })} onEdit={() => setEditing('theme')} onNew={() => setEditing('newTheme')} />
+          {editingSong && <button className="btn btn--ghost btn--sm" onClick={() => setEditing('song')}>Edit lyrics</button>}
+          {selected.kind === 'text' && <button className="btn btn--ghost btn--sm" onClick={() => setEditing('text')}>Edit text</button>}
+        </>
+      )}>
+        {!selected ? (
+          <Empty title="Build your service" body="Pick songs, scripture, media or backgrounds from the Library. They line up in the Service in order." />
+        ) : (editing === 'song' || editing === 'newSong') && editingSong ? (
+          <SongEditor song={editingSong} onDone={song => {
+            if (!song && editing === 'newSong') {
+              // Cancelling a brand-new song removes the placeholder it created.
+              setSongs(all => all.filter(s => s.id !== editingSong.id))
+              setService(all => all.filter(i => i.songId !== editingSong.id))
+            }
+            if (song) {
+              setSongs(all => all.map(s => (s.id === song.id ? song : s)))
+              setService(all => all.map(i => (i.songId === song.id ? { ...i, title: song.title, slides: songSlides(song, settings) } : i)))
+              notify('Song saved')
+            }
+            setEditing(null)
+          }} />
+        ) : editing === 'text' ? (
+          <TextEditor title={selected.title} source={selected.source ?? ''} onDone={r => {
+            if (r) updateItem(selected.id, { title: r.title, source: r.source, slides: r.source.split(/\n\s*\n/).map(t => t.trim()).filter(Boolean).map(text => ({ kind: 'text', text })) })
+            setEditing(null)
+          }} />
+        ) : editing === 'theme' || editing === 'newTheme' ? (
+          <ThemeEditor themes={themes} themeId={selected.themeId} item={selected} onSaveSlide={(i, slide) => saveSlide(selected, i, slide)} usedBy={service.filter(i => i.themeId === selected.themeId && i.kind !== 'header').length} startNew={editing === 'newTheme'} mediaList={mediaList} onClose={() => setEditing(null)}
+            onDelete={id => {
+              setThemes(all => all.filter(t => t.id !== id))
+              setSchedules(all => all.map(s => ({ ...s, items: s.items.map(i => (i.themeId === id ? { ...i, themeId: themes.find(t => t.id !== id)!.id } : i)) })))
+              setEditing(null)
+              notify('Style deleted')
+            }}
+            onSave={(t, keepItemBg) => {
+              setThemes(all => (all.some(x => x.id === t.id) ? all.map(x => (x.id === t.id ? t : x)) : [...all, t]))
+              updateItem(selected.id, { themeId: t.id, bg: keepItemBg ? selected.bg : undefined })
+              setEditing(null)
+              notify(`Style “${t.name}” saved${selected.id === liveAt?.itemId ? '. Press Update live to show it on screen.' : ''}`)
+            }} />
+        ) : selected.kind === 'audio' ? (
+          <Empty title={selected.title} body="Audio plays under your slides, not on the screen. It's ready in the Live panel: press Play there to start it." />
+        ) : (
+          <>
+            <input className="field field--notes" value={selected.notes ?? ''} onChange={e => updateItem(selected.id, { notes: e.target.value })} placeholder="Notes for the stage display (only the team sees these)" aria-label="Stage notes" />
+            <SlideGrid item={selected} theme={themeOf(selected)} liveIndex={liveAt?.itemId === selected.id ? liveAt.index : -1} previewIndex={previewAt?.itemId === selected.id ? previewAt.index : -1} onClick={i => clickSlide(selected.id, i)} onZoom={(i, edit) => setZoom({ itemId: selected.id, index: i, edit })}
+              onAdd={() => { setSlides(selected, [...selected.slides, { kind: 'text', text: '' }]); setZoom({ itemId: selected.id, index: selected.slides.length, edit: true }) }}
+              onRemove={i => {
+                const before = selected.slides
+                setSlides(selected, before.filter((_, j) => j !== i))
+                notify(`Removed slide ${i + 1}`, { label: 'Undo', run: () => setSlides(selected, before) })
+              }} />
+          </>
+        )}
+      </Panel>
+
+      <Panel className="p-live" title="Live" aside={<OutputButtons notify={notify} stageTitle={stageSlide?.title} pickTitle={selected && selected.slides.length && selected.kind !== 'audio' && selected.kind !== 'header' ? selected.title : undefined}
+        onStageFollow={() => setStageAt(null)}
+        onStagePick={() => { if (!selected) return; setStageAt({ itemId: selected.id, index: previewAt?.itemId === selected.id ? previewAt.index : 0, startedAt: Date.now() }); notify(`Stage display shows “${selected.title}” only`) }} />} resize={<Resizer side="left" label="Resize live panel" min={330} max={600} value={layout.live} onChange={live => setLayout(l => ({ ...l, live }))} onReset={() => setLayout(l => ({ ...l, live: LAYOUT.live }))} />}>
+        <div className="monitor">
+          <Screen slide={liveSlide?.kind === 'audio' ? null : liveSlide} theme={liveTheme} bg={liveBg} mode={mode} alert={alert} alertStyle={alertStyle} alertPlace={alertPlace} alertSize={alertSize} startedAt={startedAt} transition={settings.transition} video={{ ...video, muted: true }} logoId={settings.logoId} logoPosition={settings.logoPosition} logoSize={settings.logoSize} videoControls={settings.videoControls} churchName={settings.churchName} />
+          {liveSlide && <span className="monitor__badge">Live</span>}
+          {liveStale && liveAt && <button className="monitor__update" onClick={() => goLive(liveAt.itemId, Math.min(liveAt.index, (liveItem?.slides.length ?? 1) - 1))} title="The live item was changed. Send the changes to the screen.">Update live</button>}
+          {liveAt && liveSlide && <button className="expand-btn" aria-label="Expand live slide" onClick={() => setZoom(liveAt)}><Icon name="expand" size={14} /></button>}
+        </div>
+        {stageSlide && (
+          <div className="autonext" role="status">
+            <Icon name="monitor" size={14} />
+            <span>Stage display shows <b>{stageSlide.title}</b></span>
+            <button className="btn btn--ghost btn--sm" onClick={() => setStageAt(null)}>Back to screen</button>
+          </div>
+        )}
+        {autoNext && liveSlide?.kind === 'countdown' && <AutoNext slide={liveSlide} startedAt={startedAt} next={nextItem?.id === liveItem?.id ? 'the next slide' : `“${nextItem?.title}”`} onStay={() => setStayAt(startedAt)} />}
+        {((liveSlide?.kind === 'media' && liveSlide.type.startsWith('video')) || (liveSlide?.kind === 'web' && /youtu\.?be/.test(liveSlide.url))) && (
+          <div className="vidbar">
+            <button className="btn btn--ghost btn--sm" onClick={() => setVideo(v => ({ ...v, playing: !v.playing }))}>{video.playing ? 'Pause' : 'Play'}</button>
+            <button className="btn btn--ghost btn--sm" onClick={() => setVideo(v => ({ ...v, token: v.token + 1, playing: true }))}>Restart</button>
+            <button className="btn btn--ghost btn--sm" onClick={() => setVideo(v => ({ ...v, muted: !v.muted }))}>{video.muted ? 'Unmute' : 'Mute'}</button>
+          </div>
+        )}
+        <div className="transport">
+          <button className="btn btn--ghost btn--icon" onClick={() => move(-1)} aria-label="Previous slide"><Icon name="arrowLeft" size={20} /></button>
+          <div className="segmented" role="group" aria-label="Screen override">
+            {(['black', 'clear', 'logo'] as const).map(m => (
+              <button key={m} className={mode === m ? 'is-on' : ''} aria-pressed={mode === m} onClick={() => toggle(m)}>{m[0].toUpperCase() + m.slice(1)}</button>
+            ))}
+          </div>
+          <button className="btn btn--primary btn--icon" onClick={() => move(1)} aria-label="Next slide"><Icon name="arrowRight" size={20} /></button>
+        </div>
+
+        {settings.previewFirst ? (
+          <div className="next">
+            <span className="label">Preview</span>
+            <div className="next__thumb">
+              {slideAt(previewAt) ? <Screen slide={slideAt(previewAt)} theme={themeOf(service.find(i => i.id === previewAt?.itemId))} bg={service.find(i => i.id === previewAt?.itemId)?.bg} small /> : <span className="muted">Click a slide</span>}
+              {previewAt && slideAt(previewAt) && <button className="expand-btn" aria-label="Expand preview" onClick={() => setZoom(previewAt)}><Icon name="expand" size={14} /></button>}
+            </div>
+            <button className="btn btn--live btn--sm next__go" disabled={!previewAt} onClick={takePreview}><Icon name="play" size={12} /> Go live <kbd>Enter</kbd></button>
+          </div>
+        ) : (
+          <div className="next">
+            <span className="label">Next</span>
+            <div className="next__thumb">{nextSlide ? <Screen slide={nextSlide} theme={themeOf(nextItem)} bg={nextItem?.bg} small /> : <span className="muted">End of service</span>}{nextPos && nextSlide && <button className="expand-btn" aria-label="Expand next slide" onClick={() => setZoom(nextPos)}><Icon name="expand" size={14} /></button>}</div>
+          </div>
+        )}
+
+        {audioAt && <AudioPlayer slide={slideAt(audioAt)} onStop={() => setAudioAt(null)} />}
+        <Messages alert={alert} setAlert={setAlert} alertStyle={alertStyle} setAlertStyle={setAlertStyle} alertPlace={alertPlace} setAlertPlace={setAlertPlace} alertSize={alertSize} setAlertSize={setAlertSize} stageMsg={stageMsg} setStageMsg={setStageMsg} />
+        <Stream obs={obs} notify={notify} />
+      </Panel>
+
+      <nav className="tabbar" aria-label="Sections">
+        {(['library', 'service', 'slides', 'live'] as const).map(p => (
+          <button key={p} className={pane === p ? 'is-on' : ''} onClick={() => setPane(p)}>{p[0].toUpperCase() + p.slice(1)}</button>
+        ))}
+      </nav>
+
+      <Sheet open={sheet} title="Settings" onClose={() => setSheet(false)}>
+        <SettingsPanel settings={settings} setSettings={setSettings} themes={themes} usage={usage} setUsage={setUsage} setMediaList={setMediaList} notify={notify} />
+      </Sheet>
+
+      <div className="print-only">
+        <h1>{schedule.name}</h1>
+        {service.map(i => (i.kind === 'header' ? <h2 key={i.id}>{i.title}</h2> : <p key={i.id}>{i.title}{i.notes ? ` — ${i.notes}` : ''}</p>))}
+      </div>
+      {zoom && (() => {
+        const item = service.find(i => i.id === zoom.itemId)
+        return item && (
+          <Lightbox key={item.id + (zoom.edit ? 'e' : '')} item={item} theme={themeOf(item)} index={Math.min(zoom.index, item.slides.length - 1)} startEditing={zoom.edit}
+            liveIndex={liveAt?.itemId === item.id ? liveAt.index : -1} startedAt={startedAt} transition={settings.transition}
+            onIndex={index => setZoom({ itemId: item.id, index })} onClose={() => setZoom(null)}
+            onGoLive={i => { goLive(item.id, i); setSelectedId(item.id) }}
+            onSave={(i, slide) => saveSlide(item, i, slide)}
+            onStyle={() => { setZoom(null); setSelectedId(item.id); setEditing('theme'); setPane('slides') }} />
+        )
+      })()}
+      {!presenter && (
+        <div className="takeover" role="alertdialog" aria-labelledby="takeover-title">
+          <div className="takeover__card">
+            <h2 id="takeover-title">Smart Church is open in another window</h2>
+            <p className="muted">Only one window can control the screens at a time, so this one is paused. Close the other window, or move control here.</p>
+            <button className="btn btn--primary" onClick={takeOver}>Use this window</button>
+          </div>
+        </div>
+      )}
+      {toastView}
+    </div>
+  )
+}
+
+const LAYOUT = { lib: 280, svc: 230, live: 380 }
+
+/** Next/previous slide position, flowing across service items and skipping section headers. */
+export function step(service: ServiceItem[], at: At, dir: 1 | -1): At {
+  if (!at) return null
+  let i = service.findIndex(s => s.id === at.itemId)
+  if (i < 0) return null
+  let index = at.index + dir
+  while (service[i] && (index < 0 || index >= service[i].slides.length || service[i].kind === 'audio')) {
+    i += dir
+    if (!service[i]) return null
+    index = dir === 1 ? 0 : service[i].slides.length - 1
+  }
+  return { itemId: service[i].id, index }
+}
+
+function Panel({ className, title, sub, aside, resize, children }: { className: string; title: string; sub?: string; aside?: ReactNode; resize?: ReactNode; children: ReactNode }) {
+  return (
+    <section className={`panel ${className}`} aria-label={title}>
+      <header className="panel__head">
+        <div className="panel__titles"><h2 title={title}>{title}</h2>{sub && <small>{sub}</small>}</div>
+        {aside && <div className="panel__aside">{aside}</div>}
+      </header>
+      <div className="panel__body">{children}</div>
+      {resize}
+    </section>
+  )
+}
+
+const Empty = ({ title, body }: { title: string; body: string }) => (
+  <div className="empty"><strong>{title}</strong><p>{body}</p></div>
+)
+
+// ---------------- Service ----------------
+
+function ScheduleMenu({ schedules, current, setSchedules, setScheduleId, notify }: {
+  schedules: Schedule[]; current: Schedule; setSchedules: (f: (s: Schedule[]) => Schedule[]) => void; setScheduleId: (id: string) => void; notify: ReturnType<typeof useToast>[0]
+}) {
+  const [renaming, setRenaming] = useState<string | null>(null) // id of the service or preset being renamed
+  const file = useRef<HTMLInputElement>(null)
+  const add = (s: Schedule) => { setSchedules(all => [...all, s]); setScheduleId(s.id) }
+  // Enter submits and unmounts the field before blur fires, so both paths save.
+  const rename = (raw: string) => { const name = raw.trim(); if (name) setSchedules(all => all.map(s => (s.id === renaming ? { ...s, name } : s))); setRenaming(null) }
+  const target = schedules.find(s => s.id === renaming)
+  // The menu hands focus back to its button as it closes, so focus the field after that.
+  const focusName = useCallback((el: HTMLInputElement | null) => { if (el) setTimeout(() => { el.focus(); el.select() }) }, [])
+  if (target)
+    return (
+      <form onSubmit={e => { e.preventDefault(); rename((e.currentTarget.elements.namedItem('name') as HTMLInputElement).value) }}>
+        <input className="field field--sm" name="name" ref={focusName} defaultValue={target.name} aria-label={target.preset ? 'Preset name' : 'Service name'} onBlur={e => rename(e.target.value)} onKeyDown={e => e.key === 'Escape' && setRenaming(null)} />
+      </form>
+    )
+  return (
+    <>
+      <Dropdown align="right" wide label={<><Icon name="folder" size={14} /> Services</>} items={[
+        ...schedules.filter(s => !s.preset).map(s => ({ label: <ServiceRow s={s} />, active: s.id === current.id, onSelect: () => setScheduleId(s.id) })),
+        ...(schedules.some(s => s.preset) ? ['divider' as const, ...schedules.filter(s => s.preset).map(s => ({
+          label: <ServiceRow s={s} preset onRename={() => setRenaming(s.id)} onRemove={() => { setSchedules(all => all.filter(x => x.id !== s.id)); notify(`Deleted preset “${s.name}”`, { label: 'Undo', run: () => setSchedules(all => [...all, s]) }) }} />, onSelect: () => { add({ ...s, preset: false, id: uid(), name: `${s.name} · ${new Date().toLocaleDateString()}`, items: s.items.map(i => ({ ...i, id: uid() })) }); notify(`Opened preset “${s.name}”. Ready to present.`) },
+        }))] : []),
+        'divider',
+        { label: <><Icon name="plus" size={14} /> New empty service</>, onSelect: () => add({ id: uid(), name: `Service ${new Date().toLocaleDateString()}`, items: [] }) },
+        { label: <><Icon name="bookmark" size={14} /> Save as preset</>, onSelect: () => {
+          if (!current.items.length) return notify('Add items first, then save the routine as a preset')
+          const id = uid()
+          setSchedules(all => [...all, { ...current, id, preset: true, items: current.items.map(i => ({ ...i, id: uid() })) }])
+          setRenaming(id) // name it right away; Enter keeps the suggested name
+          notify('Preset saved. Name it, then open it any week from Services.')
+        } },
+        { label: 'Duplicate', onSelect: () => add({ ...current, id: uid(), name: `${current.name} copy`, items: current.items.map(i => ({ ...i, id: uid() })) }) },
+        { label: 'Rename', onSelect: () => setRenaming(current.id) },
+        { label: 'Print order of service', onSelect: () => window.print() },
+        { label: 'Export to file', onSelect: () => download(`${current.name}.smartchurch.json`, JSON.stringify({ app: 'smart-church-service', ...current })) },
+        { label: 'Import from file', onSelect: () => file.current?.click() },
+        ...(schedules.length > 1 ? ['divider' as const, {
+          label: 'Delete this service', danger: true, onSelect: () => {
+            const gone = current
+            setSchedules(all => all.filter(s => s.id !== gone.id))
+            setScheduleId(schedules.find(s => s.id !== gone.id)!.id)
+            notify(`Deleted “${gone.name}”`, { label: 'Undo', run: () => add(gone) })
+          },
+        }] : []),
+      ]} />
+      <input ref={file} type="file" accept=".json,application/json" hidden onChange={async e => {
+        try {
+          const data = JSON.parse((await e.target.files![0].text()))
+          if (data.app !== 'smart-church-service' || !Array.isArray(data.items)) throw new Error()
+          add({ id: uid(), name: data.name || 'Imported service', items: data.items })
+          notify('Service imported. Media files come from this computer’s library.')
+        } catch { notify('That file isn’t a Smart Church service.') } finally { e.target.value = '' }
+        e.target.value = ''
+      }} />
+    </>
+  )
+}
+
+const KIND_ICON: Record<ServiceItem['kind'], IconName> = { song: 'music', scripture: 'book', media: 'image', countdown: 'timer', clock: 'clock', header: 'text', text: 'text', camera: 'camera', web: 'globe', audio: 'volume', pdf: 'file' }
+
+/** One short line under each service item, e.g. "Song · 6 slides". */
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+function itemMeta(item: ServiceItem) {
+  const n = item.slides.length, s0 = item.slides[0]
+  const slides = `${n} slide${n === 1 ? '' : 's'}`
+  switch (item.kind) {
+    case 'song': return `Song · ${slides}`
+    case 'scripture': return `Scripture · ${slides}`
+    case 'pdf': return `Presentation · ${n} page${n === 1 ? '' : 's'}`
+    case 'text': return `Text · ${slides}`
+    case 'media': return s0?.kind === 'media' && s0.type.startsWith('video') ? 'Video' : 'Image'
+    case 'countdown': return 'Countdown'
+    case 'clock': return 'Clock'
+    case 'audio': return 'Audio · plays under slides'
+    case 'web': return 'Web page'
+    case 'camera': return 'Live camera'
+    default: return ''
+  }
+}
+
+function ServiceList({ service, setService, selectedId, liveId, onSelect, notify }: {
+  service: ServiceItem[]; setService: (f: (s: ServiceItem[]) => ServiceItem[]) => void; selectedId?: string; liveId?: string; onSelect: (id: string) => void; notify: ReturnType<typeof useToast>[0]
+}) {
+  const [dragFrom, setDragFrom] = useState<number | null>(null)
+  const [dropAt, setDropAt] = useState<number | null>(null) // insert position 0..length
+  if (!service.length) return <Empty title="No items yet" body="Tap + on anything in the Library, or open a preset from Services." />
+  const liveIndex = service.findIndex(i => i.id === liveId)
+  const finish = () => { setDragFrom(null); setDropAt(null) }
+  const drop = () => {
+    if (dragFrom !== null && dropAt !== null && dropAt !== dragFrom && dropAt !== dragFrom + 1)
+      setService(s => { const n = [...s]; const [it] = n.splice(dragFrom, 1); n.splice(dropAt > dragFrom ? dropAt - 1 : dropAt, 0, it); return n })
+    finish()
+  }
+  return (
+    <ol className={`service ${dragFrom !== null ? 'is-dragging' : ''}`} onDragLeave={e => !e.currentTarget.contains(e.relatedTarget as Node) && setDropAt(null)}>
+      {service.map((item, i) => {
+        const header = item.kind === 'header'
+        const live = item.id === liveId
+        return (
+          <li key={item.id} draggable
+            className={`service__item ${header ? 'is-header' : ''} ${item.id === selectedId ? 'is-selected' : ''} ${live ? 'is-live' : ''} ${liveIndex > i && !header ? 'is-done' : ''} ${dragFrom === i ? 'is-ghost' : ''} ${dropAt === i ? 'drop-before' : ''} ${dropAt === i + 1 && i === service.length - 1 ? 'drop-after' : ''}`}
+            onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', item.title); setDragFrom(i) }}
+            onDragOver={e => {
+              if (dragFrom === null) return
+              e.preventDefault()
+              const r = e.currentTarget.getBoundingClientRect()
+              setDropAt(e.clientY < r.top + r.height / 2 ? i : i + 1)
+            }}
+            onDrop={e => { e.preventDefault(); drop() }}
+            onDragEnd={finish}>
+            {header ? (
+              <span className="service__section">{item.title}</span>
+            ) : (
+              <button className="service__btn" onClick={() => onSelect(item.id)} aria-current={live ? 'true' : undefined}>
+                <span className={`service__icon kind--${item.kind}`} aria-hidden="true">
+                  <Icon name={KIND_ICON[item.kind]} size={16} />
+                </span>
+                <span className="service__text">
+                  <span className="service__title" title={item.title}>{item.title}</span>
+                  <span className="service__meta">{live ? <span className="service__live">Live</span> : null}{itemMeta(item)}</span>
+                </span>
+              </button>
+            )}
+            <span className="service__tools">
+              <span className="service__grip" aria-hidden="true" title="Drag to reorder"><Icon name="grip" size={14} /></span>
+              <button aria-label={`Move ${item.title} up`} title="Move up" disabled={!i} onClick={() => setService(s => { const n = [...s]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; return n })}><Icon name="arrowUp" size={14} /></button>
+              <button aria-label={`Remove ${item.title}`} title="Remove" onClick={() => {
+                setService(s => s.filter(x => x.id !== item.id))
+                notify(`Removed “${item.title}”`, { label: 'Undo', run: () => setService(s => { const n = [...s]; n.splice(i, 0, item); return n }) })
+              }}><Icon name="x" size={14} /></button>
+            </span>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+/** The look of an item's slides: pick a saved style, or edit/create one. */
+function StyleMenu({ themes, value, usage, onChange, onEdit, onNew }: { themes: Theme[]; value: string; usage: (id: string) => number; onChange: (id: string) => void; onEdit: () => void; onNew: () => void }) {
+  const current = themes.find(t => t.id === value)
+  return (
+    <Dropdown align="right" wide label={<><span className="muted">Style</span> {current?.name ?? 'None'}</>} items={[
+      ...themes.map(t => ({
+        label: (
+          <span className="style-row">
+            <span className="style-row__thumb"><Screen slide={{ kind: 'text', text: 'Aa' }} theme={t} small /></span>
+            <span className="style-row__text"><b>{t.name}</b><small>{describeTheme(t)}{usage(t.id) ? ` · used by ${plural(usage(t.id), 'item')}` : ''}</small></span>
+          </span>
+        ),
+        active: t.id === value, onSelect: () => onChange(t.id),
+      })),
+      'divider' as const,
+      { label: <><Icon name="pencil" size={14} /> Edit “{current?.name}”…</>, onSelect: onEdit },
+      { label: <><Icon name="plus" size={14} /> New style…</>, onSelect: onNew },
+    ]} />
+  )
+}
+
+// ---------------- Slides ----------------
+
+function SlideGrid({ item, theme, liveIndex, previewIndex, onClick, onZoom, onRemove, onAdd }: { item: ServiceItem; theme: Theme; liveIndex: number; previewIndex: number; onClick: (i: number) => void; onZoom: (i: number, edit?: boolean) => void; onRemove: (i: number) => void; onAdd: () => void }) {
+  if (item.kind === 'header') return <Empty title="Section divider" body="A label that splits your service list into parts, like Worship or Sermon. It never shows on the screen, and stepping through skips it." />
+  return (
+    <div className="grid">
+      {item.slides.map((s: Slide, i) => {
+        const label = s.kind === 'text' && s.label && !isScriptureLabel(s.label) ? s.label : ''
+        return (
+          <div key={i} className={`thumb tone--${s.kind === 'text' ? sectionTone(s.label) : 'none'} ${i === liveIndex ? 'is-live' : ''} ${i === previewIndex ? 'is-preview' : ''}`}>
+            <button className="thumb__hit" onClick={() => onClick(i)} onDoubleClick={() => onZoom(i)} aria-label={`Slide ${i + 1}${label ? `, ${label}` : ''}`}>
+              {s.kind === 'audio' ? <div className="screen screen--small audio-thumb">♪ {s.name}</div> : <Screen slide={s} theme={theme} bg={item.bg} small />}
+            </button>
+            <span className="thumb__tools">
+              {(s.kind === 'text' || s.kind === 'countdown' || (s.kind === 'media' && /^(image|video)/.test(s.type))) && <button aria-label={`Edit slide ${i + 1}`} title="Edit this slide" onClick={() => onZoom(i, true)}><Icon name="pencil" size={14} /></button>}
+              <button aria-label={`Expand slide ${i + 1}`} title="View large" onClick={() => onZoom(i)}><Icon name="expand" size={14} /></button>
+              <button aria-label={`Remove slide ${i + 1}`} title="Remove this slide" onClick={() => onRemove(i)}><Icon name="trash" size={14} /></button>
+            </span>
+            <span className="thumb__label">{i + 1}{label ? ` · ${label}` : ''}</span>
+          </div>
+        )
+      })}
+      <button className="thumb thumb--add" onClick={onAdd} aria-label="Add a blank slide">
+        <span className="thumb__new"><Icon name="plus" size={18} /> New slide</span>
+      </button>
+    </div>
+  )
+}
+
+// ---------------- Live side ----------------
+
+function OutputButtons({ notify, stageTitle, pickTitle, onStagePick, onStageFollow }: {
+  notify: ReturnType<typeof useToast>[0]
+  /** What the stage display shows on its own, if anything. */
+  stageTitle?: string
+  /** The selected item, offered for the stage display. */
+  pickTitle?: string
+  onStagePick: () => void
+  onStageFollow: () => void
+}) {
+  const open = async (view: string) => {
+    let features = 'popup,width=1280,height=720'
+    // Put the projector on the second display when the browser can tell us where it is (Chrome/Edge).
+    if (view === 'output' && 'getScreenDetails' in window) {
+      try {
+        const d = await (window as unknown as { getScreenDetails: () => Promise<{ screens: { isPrimary: boolean; availLeft: number; availTop: number; availWidth: number; availHeight: number }[] }> }).getScreenDetails()
+        const s = d.screens.find(x => !x.isPrimary)
+        if (s) features = `popup,left=${s.availLeft},top=${s.availTop},width=${s.availWidth},height=${s.availHeight}`
+      } catch { /* permission declined: open normally */ }
+    }
+    if (!window.open(`${location.pathname}?view=${view}`, `sc-${view}`, features)) notify('Allow pop-ups for Smart Church to open output windows')
+  }
+  return (
+    <Dropdown align="right" label="Outputs" items={[
+      { label: 'Projector (main)', onSelect: () => open('output') },
+      { label: 'Stage display', onSelect: () => open('stage') },
+      { label: 'Lower third (alternate)', onSelect: () => open('lower') },
+      'divider' as const,
+      { label: <><span className="muted">Stage display:</span> same as main screen</>, active: !stageTitle, onSelect: onStageFollow },
+      ...(pickTitle ? [{ label: <><span className="muted">Stage display:</span> only “{pickTitle}”</>, active: stageTitle === pickTitle, onSelect: onStagePick }] : []),
+      ...(stageTitle && stageTitle !== pickTitle ? [{ label: <><span className="muted">Stage display:</span> only “{stageTitle}”</>, active: true, onSelect: () => {} }] : []),
+    ]} />
+  )
+}
+
+function AudioPlayer({ slide, onStop }: { slide: Slide | null; onStop: () => void }) {
+  const url = useMediaUrl(slide?.kind === 'audio' ? slide.mediaId : undefined)
+  const [vol, setVol] = useState(1)
+  const [playing, setPlaying] = useState(false)
+  const ref = useRef<HTMLAudioElement>(null)
+  useEffect(() => { if (ref.current) ref.current.volume = vol }, [vol, url])
+  useEffect(() => setPlaying(false), [url]) // a newly cued track waits, paused
+  if (slide?.kind !== 'audio') return null
+  return (
+    <div className="audio">
+      <span className="audio__name"><Icon name="volume" size={14} /> {slide.name}</span>
+      {url && <audio ref={ref} src={url} loop preload="auto" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />}
+      <button className="btn btn--primary btn--sm audio__play" disabled={!url} onClick={() => ref.current && (ref.current.paused ? ref.current.play() : ref.current.pause())}>
+        <Icon name={playing ? 'pause' : 'play'} size={14} /> {playing ? 'Pause' : 'Play'}
+      </button>
+      <Seg label="Volume" value={vol} onChange={setVol} options={[{ value: 0.3, label: 'Low' }, { value: 0.65, label: 'Med' }, { value: 1, label: 'Full' }]} />
+      <button className="btn btn--ghost btn--sm" onClick={onStop}>Stop</button>
+    </div>
+  )
+}
+
+const TEMPLATES = { screen: ['Parent of child #__, please come to the nursery', 'A car with its lights on is in the lot', 'Please silence your phones'], stage: ['Wrap up in 5 minutes', 'One more song', 'Go to the chorus'] }
+
+function Messages({ alert, setAlert, alertStyle, setAlertStyle, alertPlace, setAlertPlace, alertSize, setAlertSize, stageMsg, setStageMsg }: {
+  alert: string; setAlert: (a: string) => void; alertStyle: Live['alertStyle']; setAlertStyle: (s: Live['alertStyle']) => void
+  alertPlace: NonNullable<Live['alertPlace']>; setAlertPlace: (p: NonNullable<Live['alertPlace']>) => void
+  alertSize: NonNullable<Live['alertSize']>; setAlertSize: (s: NonNullable<Live['alertSize']>) => void
+  stageMsg: string; setStageMsg: (s: string) => void
+}) {
+  const [to, setTo] = useState<'screen' | 'stage'>('screen')
+  const [text, setText] = useState('')
+  const [editing, setEditing] = useState(false)
+  const [saved, setSaved] = useSaved('quickMessages', TEMPLATES)
+  const input = useRef<HTMLInputElement>(null)
+  const send = (t: string) => (to === 'screen' ? setAlert(t) : setStageMsg(t))
+  const showing = to === 'screen' ? alert : stageMsg
+  const list = saved[to]
+  const t = text.trim()
+  const edit = () => { setText(showing); setEditing(true); requestAnimationFrame(() => input.current?.select()) }
+  return (
+    <section className="msg" aria-label="Messages">
+      <header className="msg__head">
+        <h3><Icon name="message" size={14} /> Message</h3>
+        <div className="msg__tabs" role="tablist" aria-label="Send to">
+          {(['screen', 'stage'] as const).map(x => (
+            <button key={x} role="tab" aria-selected={to === x} className={to === x ? 'is-on' : ''} onClick={() => { setTo(x); setEditing(false); setText('') }}>
+              {x === 'screen' ? 'Everyone' : 'Stage only'}{(x === 'screen' ? alert : stageMsg) && <span className="dot-live" aria-label="showing" />}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      {showing && !editing ? (
+        <div className="msg__live">
+          <span className="msg__live-tag">On {to === 'screen' ? 'screen' : 'stage'}</span>
+          <p>{showing}</p>
+          <button className="btn btn--ghost btn--sm" onClick={edit}>Edit</button>
+          <button className="btn btn--ghost btn--sm" onClick={() => send('')}>Hide</button>
+        </div>
+      ) : (
+        <form className="msg__compose" onSubmit={e => { e.preventDefault(); if (t) { send(t); setText(''); setEditing(false) } }}>
+          <input ref={input} className="field" value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Escape' && editing) { setEditing(false); setText('') } }}
+            placeholder={to === 'screen' ? 'Type a message for the screen' : 'Type a note for the band and speaker'} aria-label={editing ? 'Edit the message on screen' : 'Message'} />
+          <button type="button" className="btn btn--ghost btn--icon msg__save" disabled={!t || list.includes(t)} onClick={() => setSaved({ ...saved, [to]: [t, ...list] })} aria-label="Save to quick messages" title="Save to quick messages"><Icon name="plus" size={14} /></button>
+          <button className="btn btn--primary msg__send" disabled={!t} aria-label={editing ? 'Update message' : 'Show message'}>{editing ? 'Update' : <Icon name="send" size={14} />}</button>
+        </form>
+      )}
+
+      {!!list.length && (
+        <ul className="msg__saved" aria-label="Quick messages">
+          {list.map(m => (
+            <li key={m}>
+              {/* One click puts a saved message on screen; messages with a blank (__) open for typing instead. */}
+              <button className="msg__chip" title={m} onClick={() => { if (m.includes('__')) { setText(m); setEditing(!!showing); requestAnimationFrame(() => input.current?.focus()) } else { send(m); setEditing(false); setText('') } }}>{m}</button>
+              <button className="msg__chip-x" onClick={() => setSaved({ ...saved, [to]: list.filter(x => x !== m) })} aria-label={`Remove quick message: ${m}`}><Icon name="x" size={12} /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {to === 'screen' && (
+        <footer className="msg__foot">
+          <Seg label="Message style" value={alertStyle} onChange={setAlertStyle} options={[{ value: 'banner', label: 'Banner' }, { value: 'scroll', label: 'Scrolling' }]} />
+          <Seg label="Message position" value={alertPlace} onChange={setAlertPlace} options={[{ value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }]} />
+          <Seg label="Message size" value={alertSize} onChange={setAlertSize} options={[{ value: 's', label: 'S' }, { value: 'm', label: 'M' }, { value: 'l', label: 'L' }]} />
+        </footer>
+      )}
+    </section>
+  )
+}
+
+/** Says what's about to happen when a countdown ends, with a way to stop it. */
+function AutoNext({ slide, startedAt, next, onStay }: { slide: Extract<Slide, { kind: 'countdown' }>; startedAt: number; next: string; onStay: () => void }) {
+  const now = useNow()
+  const left = countdownLeft(slide, startedAt, now)
+  return (
+    <div className={`autonext ${left <= 10_000 ? 'is-soon' : ''}`} role="status">
+      <Icon name="arrowRight" size={14} />
+      <span>Goes to {next} in <b>{mmss(Math.max(0, left))}</b></span>
+      <button className="btn btn--ghost btn--sm" onClick={onStay}>Stay here</button>
+    </div>
+  )
+}
+
+function OnAir({ since }: { since?: number }) {
+  const now = useNow()
+  return <span className="pill pill--live"><span className="dot-live" /> On air {since ? mmss(now - since) : ''}</span>
+}
+
+function Stream({ obs, notify }: { obs: ReturnType<typeof useObs>; notify: (m: string) => void }) {
+  const [url, setUrl] = useSaved('obsUrl', 'ws://localhost:4455')
+  const [password, setPassword] = useState('')
+  const safe = (p: Promise<unknown>) => p.catch(e => notify(e?.message || 'OBS refused that'))
+  return (
+    <div className="stream">
+      <div className="stream__head">
+        <h3>Stream</h3>
+        <span className={`status status--${obs.status}`}>{{ off: 'Not connected', connecting: 'Connecting…', on: 'OBS connected', error: 'Can’t reach OBS' }[obs.status]}</span>
+      </div>
+      {obs.status !== 'on' ? (
+        <form className="stream__connect" onSubmit={async e => { e.preventDefault(); if (await obs.connect(url, password)) notify('Connected to OBS') }}>
+          <input className="field" value={url} onChange={e => setUrl(e.target.value)} aria-label="OBS address" />
+          <input className="field" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Password" aria-label="OBS password" autoComplete="off" />
+          <button className="btn btn--ghost" disabled={obs.status === 'connecting'}>Connect</button>
+          {obs.status === 'error' && <p className="hint">{obs.error}. In OBS, open Tools › WebSocket Server Settings and turn it on.</p>}
+        </form>
+      ) : (
+        <>
+          <div className="chips" role="radiogroup" aria-label="OBS scene">
+            {obs.scenes.map(s => <button key={s} role="radio" aria-checked={s === obs.scene} className={`chip ${s === obs.scene ? 'is-on' : ''}`} onClick={() => safe(obs.setScene(s))}>{s}</button>)}
+          </div>
+          <div className="stream__actions">
+            <button className={`btn ${obs.streaming ? 'btn--danger' : 'btn--live'}`} onClick={() => safe(obs.toggleStream())}>{obs.streaming ? 'End stream' : 'Start stream'}</button>
+            <button className={`btn btn--ghost ${obs.recording ? 'is-rec' : ''}`} onClick={() => safe(obs.toggleRecord())}>{obs.recording ? '● Recording' : 'Record'}</button>
+            <button className="btn btn--ghost btn--sm" onClick={obs.disconnect}>Disconnect</button>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+function ServiceRow({ s, preset, onRename, onRemove }: { s: Schedule; preset?: boolean; onRename?: () => void; onRemove?: () => void }) {
+  const n = s.items.filter(i => i.kind !== 'header').length
+  return (
+    <span className="svc-row">
+      <Icon name={preset ? 'bookmark' : 'folder'} size={14} />
+      <span className="svc-row__name">{s.name}</span>
+      <small>{preset ? 'Preset · ' : ''}{n} item{n === 1 ? '' : 's'}</small>
+      {onRename && <span role="button" tabIndex={-1} className="svc-row__x" aria-label={`Rename preset ${s.name}`} title="Rename" onClick={e => { e.stopPropagation(); onRename() }}><Icon name="pencil" size={14} /></span>}
+      {onRemove && <span role="button" tabIndex={-1} className="svc-row__x" aria-label={`Delete preset ${s.name}`} onClick={e => { e.stopPropagation(); onRemove() }}><Icon name="trash" size={14} /></span>}
+    </span>
+  )
+}

@@ -1,0 +1,224 @@
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, useLayoutEffect } from 'react'
+import { createPortal } from 'react-dom'
+import { Icon } from './icons'
+import { useProgress } from './store'
+
+/** Segmented control. Used everywhere instead of native selects and sliders. */
+export function Seg<T extends string | number>({ value, options, onChange, label, full }: {
+  value: T
+  options: readonly (T | { value: T; label: ReactNode })[]
+  onChange: (v: T) => void
+  label: string
+  full?: boolean
+}) {
+  return (
+    <div className={`segmented ${full ? 'segmented--full' : ''}`} role="radiogroup" aria-label={label}>
+      {options.map(o => {
+        const v = typeof o === 'object' ? o.value : o
+        const text = typeof o === 'object' ? o.label : String(o)
+        return (
+          <button key={String(v)} type="button" role="radio" aria-checked={v === value} className={v === value ? 'is-on' : ''} onClick={() => onChange(v)}>
+            {text}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Drag handle on a panel edge. Clamped so key panels never get too small; double-click resets; arrow keys nudge. */
+export function Resizer({ value, min, max, onChange, onReset, side, label }: {
+  value: number; min: number; max: number; onChange: (w: number) => void; onReset: () => void; side: 'left' | 'right'; label: string
+}) {
+  const start = useRef<{ x: number; w: number } | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const clamp = (w: number) => Math.round(Math.min(max, Math.max(min, w)))
+  return (
+    <div role="separator" aria-orientation="vertical" aria-label={label} aria-valuenow={value} aria-valuemin={min} aria-valuemax={max} tabIndex={0}
+      className={`resizer resizer--${side} ${dragging ? 'is-dragging' : ''} ${value <= min || value >= max ? 'is-limit' : ''}`}
+      onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); start.current = { x: e.clientX, w: value }; setDragging(true) }}
+      onPointerMove={e => start.current && onChange(clamp(start.current.w + (e.clientX - start.current.x) * (side === 'left' ? -1 : 1)))}
+      onPointerUp={() => { start.current = null; setDragging(false) }}
+      onPointerCancel={() => { start.current = null; setDragging(false) }}
+      onDoubleClick={onReset}
+      onKeyDown={e => {
+        const d = e.key === 'ArrowRight' ? 16 : e.key === 'ArrowLeft' ? -16 : 0
+        if (!d) return
+        e.preventDefault()
+        e.stopPropagation()
+        onChange(clamp(value + (side === 'left' ? -d : d)))
+      }}>
+      <span className="resizer__line" />
+      <span className="resizer__grip" />
+      {dragging && <span className="resizer__tip">{value}px</span>}
+    </div>
+  )
+}
+
+/** On/off switch for yes/no settings. */
+export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+  return <button type="button" role="switch" aria-checked={checked} aria-label={label} className={`toggle ${checked ? 'is-on' : ''}`} onClick={() => onChange(!checked)}><span /></button>
+}
+
+/** Custom dropdown with keyboard support (↑ ↓ Enter Esc). */
+export function Dropdown({ label, items, align = 'left', wide }: {
+  label: ReactNode
+  items: ({ label: ReactNode; onSelect: () => void; active?: boolean; danger?: boolean } | 'divider')[]
+  align?: 'left' | 'right'
+  wide?: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const [focus, setFocus] = useState(0)
+  const [pos, setPos] = useState<React.CSSProperties>({})
+  const root = useRef<HTMLDivElement>(null)
+  const menu = useRef<HTMLUListElement>(null)
+
+  // The menu lives on <body> so panel edges can't clip it; place it by the button and keep it inside the window.
+  const place = useCallback(() => {
+    if (!root.current || !menu.current) return
+    const b = root.current.getBoundingClientRect()
+    const minW = Math.max(b.width, wide ? 280 : 200)
+    const w = Math.max(minW, menu.current.scrollWidth)
+    const h = menu.current.offsetHeight
+    const gap = 6, edge = 8
+    let left = align === 'right' ? b.right - w : b.left
+    left = Math.min(Math.max(edge, left), innerWidth - w - edge)
+    const below = b.bottom + gap + h <= innerHeight - edge || b.top < h + gap + edge
+    setPos({ position: 'fixed', left, top: below ? b.bottom + gap : b.top - gap - h, minWidth: minW, maxWidth: innerWidth - edge * 2, maxHeight: Math.min(360, innerHeight - edge * 2), transformOrigin: below ? 'top' : 'bottom' })
+  }, [align, wide])
+  useLayoutEffect(() => { if (open) place() }, [open, place])
+  useEffect(() => {
+    if (!open) return
+    // Scrolling inside the menu is just scrolling; scrolling the page moves the menu with its button. Only a click outside closes it.
+    const follow = (e: Event) => { if (!menu.current?.contains(e.target as Node)) place() }
+    addEventListener('resize', place)
+    addEventListener('scroll', follow, true)
+    return () => { removeEventListener('resize', place); removeEventListener('scroll', follow, true) }
+  }, [open, place])
+  const id = useId()
+  const actions = items.filter(i => i !== 'divider')
+
+  useEffect(() => {
+    if (!open) return
+    const close = (e: PointerEvent) => !root.current?.contains(e.target as Node) && !menu.current?.contains(e.target as Node) && setOpen(false)
+    addEventListener('pointerdown', close)
+    return () => removeEventListener('pointerdown', close)
+  }, [open])
+
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') setOpen(false)
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      if (!open) setOpen(true)
+      setFocus(f => (f + (e.key === 'ArrowDown' ? 1 : actions.length - 1)) % actions.length)
+    } else if (e.key === 'Enter' && open) {
+      e.preventDefault()
+      actions[focus]?.onSelect()
+      setOpen(false)
+    } else return
+    e.stopPropagation()
+  }
+
+  let n = -1
+  return (
+    <div className="dropdown" ref={root} onKeyDown={onKey}>
+      <button type="button" className="dropdown__btn" aria-haspopup="menu" aria-expanded={open} aria-controls={id} onClick={() => { setOpen(o => !o); setFocus(0) }}>
+        <span className="dropdown__label">{label}</span> <Icon name="chevronDown" size={14} className="dropdown__chev" />
+      </button>
+      {createPortal(<ul id={id} ref={menu} role="menu" style={pos} onKeyDown={onKey} className={`dropdown__menu dropdown__menu--portal ${open ? 'is-open' : ''}`}>
+        {items.map((it, i) => {
+          if (it === 'divider') return <li key={i} className="dropdown__div" role="separator" />
+          n++
+          const idx = n
+          return (
+            <li key={i} role="none">
+              <button type="button" role="menuitem" tabIndex={open ? 0 : -1} className={`${idx === focus ? 'is-focus' : ''} ${it.active ? 'is-active' : ''} ${it.danger ? 'is-danger' : ''}`}
+                onMouseEnter={() => setFocus(idx)} onClick={() => { it.onSelect(); setOpen(false) }}>
+                {it.label}
+              </button>
+            </li>
+          )
+        })}
+      </ul>, document.body)}
+    </div>
+  )
+}
+
+/** Pick one of many (themes, transitions…): a dropdown that shows the current choice. */
+export function Select<T extends string | number>({ value, options, onChange, label }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string }) {
+  return (
+    <div className="select" aria-label={label}>
+      <Dropdown label={options.find(o => o.value === value)?.label ?? label} items={options.map(o => ({ label: o.label, active: o.value === value, onSelect: () => onChange(o.value) }))} />
+    </div>
+  )
+}
+
+/** Full-height side sheet (settings, reports). Esc or the big × closes it. */
+export function Sheet({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    if (!open) return
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    addEventListener('keydown', k)
+    return () => removeEventListener('keydown', k)
+  }, [open, onClose])
+  return (
+    <div className={`sheet ${open ? 'is-open' : ''}`} aria-hidden={!open} inert={!open}>
+      <div className="sheet__scrim" onClick={onClose} />
+      <section className="sheet__panel" role="dialog" aria-modal="true" aria-label={title}>
+        <header className="sheet__head">
+          <h2>{title}</h2>
+          <button className="sheet__close" onClick={onClose} aria-label="Close"><Icon name="x" size={18} /></button>
+        </header>
+        <div className="sheet__body">{children}</div>
+      </section>
+    </div>
+  )
+}
+
+export type Toast = { msg: string; action?: { label: string; run: () => void } }
+export function useToast() {
+  const [toast, setToast] = useState<Toast | null>(null)
+  const timer = useRef<number>(undefined)
+  const notify = useMemo(() => (msg: string, action?: Toast['action']) => {
+    setToast({ msg, action })
+    clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => setToast(null), action ? 5000 : 2600)
+  }, [])
+  const view = (
+    <div className={`toast ${toast ? 'is-in' : ''}`} role="status" aria-live="polite">
+      <span>{toast?.msg}</span>
+      {toast?.action && <button onClick={() => { toast.action!.run(); setToast(null) }}>{toast.action.label}</button>}
+    </div>
+  )
+  return [notify, view] as const
+}
+
+/** Thin bar under the top bar + label, for any long-running job. */
+export function ProgressBar() {
+  const p = useProgress()
+  return (
+    <div className={`progress ${p ? 'is-on' : ''}`} role="progressbar" aria-label={p?.label} aria-valuenow={p && !isNaN(p.value) ? Math.round(p.value * 100) : undefined} aria-valuemin={0} aria-valuemax={100}>
+      <div className={`progress__bar ${p && isNaN(p.value) ? 'is-indeterminate' : ''}`} style={{ transform: `scaleX(${p && !isNaN(p.value) ? p.value : 0.3})` }} />
+      {p && <span className="progress__label">{p.label}{!isNaN(p.value) && p.value < 1 ? ` · ${Math.round(p.value * 100)}%` : ''}</span>}
+    </div>
+  )
+}
+
+/** Startup splash: shows real progress (fonts, library, media) and fades out. */
+export function Preloader({ steps }: { steps: boolean[] }) {
+  const done = steps.filter(Boolean).length
+  const ready = done === steps.length
+  const [gone, setGone] = useState(false)
+  useEffect(() => {
+    if (!ready) return
+    const t = setTimeout(() => setGone(true), 500)
+    return () => clearTimeout(t)
+  }, [ready])
+  if (gone) return null
+  return (
+    <div className={`preloader ${ready ? 'is-done' : ''}`} aria-hidden={ready}>
+      <div className="preloader__mark">Smart Church</div>
+      <div className="preloader__track"><div style={{ transform: `scaleX(${(done + 0.4) / (steps.length + 0.4)})` }} /></div>
+    </div>
+  )
+}
