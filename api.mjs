@@ -50,7 +50,11 @@ export async function api(req, res, port) {
   // Only the presenter's own machine may change what's on screen or read the PIN.
   if (url.pathname === '/api/live' && req.method === 'POST') {
     if (!isLocal(req)) return send(res, 403, { error: 'local only' }), true
-    try { last = await readJson(req) } catch { return send(res, 400, { error: 'bad json' }), true }
+    let live
+    try { live = await readJson(req) } catch { return send(res, 400, { error: 'bad json' }), true }
+    // Two presenter windows: keep the newest change, drop the other's periodic resends.
+    if ((live?.changedAt ?? 0) < (last?.changedAt ?? 0)) return send(res, 200), true
+    last = live
     broadcast('live', last)
     return send(res, 200), true
   }

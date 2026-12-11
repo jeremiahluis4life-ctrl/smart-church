@@ -18,7 +18,7 @@ export function Output() {
   )
 }
 
-/** Stage / confidence monitor: now, next, clock, service timer, notes and private messages. */
+/** Stage / confidence monitor: now, next, clock, service timer and private messages. */
 export function Stage() {
   const live = useLive()
   const now = useNow()
@@ -52,14 +52,13 @@ export function Stage() {
               <figcaption>Live</figcaption>
             </figure>
             <figure className="stage__next">
-              {live?.next ? <Screen slide={live.next} theme={live.theme ?? seedThemes[0]} bg={live.bg} small /> : <div className="stage__end">End of service</div>}
+              {live?.next ? <Screen slide={live.next} theme={live.nextTheme ?? live.theme ?? seedThemes[0]} bg={live.nextTheme ? live.nextBg : live.bg} small /> : <div className="stage__end">End of service</div>}
               <figcaption>Next</figcaption>
               {live?.next && <p>{textOf(live.next)}</p>}
             </figure>
           </>
         )}
       </div>
-      {live?.notes && <footer className="stage__notes">{live.notes}</footer>}
     </div>
   )
 }

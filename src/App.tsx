@@ -91,12 +91,12 @@ export default function App() {
   useEffect(() => {
     if (!presenter) return // another window is driving the screens
     publishLive({
-      slide: liveSlide?.kind === 'audio' ? null : liveSlide, next: nextSlide, theme: liveTheme, bg: liveBg, mode, alert, alertStyle, alertPlace, alertSize, stageMsg, stageSlide,
-      notes: liveItem?.notes ?? '', title: liveItem?.title ?? '', startedAt, serviceStart, transition: settings.transition, video,
+      slide: liveSlide?.kind === 'audio' ? null : liveSlide, next: nextSlide, nextTheme: nextItem && themeOf(nextItem), nextBg: nextItem?.bg, theme: liveTheme, bg: liveBg, mode, alert, alertStyle, alertPlace, alertSize, stageMsg, stageSlide,
+      title: liveItem?.title ?? '', startedAt, serviceStart, transition: settings.transition, video,
       logoId: settings.logoId, logoPosition: settings.logoPosition, logoSize: settings.logoSize, videoControls: settings.videoControls, churchName: settings.churchName, items: service.filter(i => i.slides.length && i.kind !== 'audio').map(i => ({ id: i.id, title: i.title })),
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [presenter, liveSlide, liveTheme, liveBg, nextSlide, liveItem, themes, mode, alert, alertStyle, alertPlace, alertSize, stageMsg, stageSlide, startedAt, serviceStart, settings, video, service])
+  }, [presenter, liveSlide, liveTheme, liveBg, nextSlide, nextItem, liveItem, themes, mode, alert, alertStyle, alertPlace, alertSize, stageMsg, stageSlide, startedAt, serviceStart, settings, video, service])
 
   const goLive = (itemId: string, index: number) => {
     const item = service.find(i => i.id === itemId)
@@ -309,7 +309,6 @@ export default function App() {
           <Empty title={selected.title} body="Audio plays under your slides, not on the screen. It's ready in the Live panel: press Play there to start it." />
         ) : (
           <>
-            <input className="field field--notes" value={selected.notes ?? ''} onChange={e => updateItem(selected.id, { notes: e.target.value })} placeholder="Notes for the stage display (only the team sees these)" aria-label="Stage notes" />
             <SlideGrid item={selected} theme={themeOf(selected)} liveIndex={liveAt?.itemId === selected.id ? liveAt.index : -1} previewIndex={previewAt?.itemId === selected.id ? previewAt.index : -1} onClick={i => clickSlide(selected.id, i)} onZoom={(i, edit) => setZoom({ itemId: selected.id, index: i, edit })}
               onAdd={() => { setSlides(selected, [...selected.slides, { kind: 'text', text: '' }]); setZoom({ itemId: selected.id, index: selected.slides.length, edit: true }) }}
               onRemove={i => {
@@ -388,7 +387,7 @@ export default function App() {
 
       <div className="print-only">
         <h1>{schedule.name}</h1>
-        {service.map(i => (i.kind === 'header' ? <h2 key={i.id}>{i.title}</h2> : <p key={i.id}>{i.title}{i.notes ? ` — ${i.notes}` : ''}</p>))}
+        {service.map(i => (i.kind === 'header' ? <h2 key={i.id}>{i.title}</h2> : <p key={i.id}>{i.title}</p>))}
       </div>
       {zoom && (() => {
         const item = service.find(i => i.id === zoom.itemId)

@@ -120,3 +120,23 @@ console.log('ok')
   for (const s of seedSongs) assert.ok(!hymns.some(h => h.title === s.title), `no duplicate of seed song ${s.title}`)
 }
 console.log('hymnal ok')
+
+// Live relay: with two presenters, a stale resend must not replace a newer change.
+{
+  const { createServer } = await import('node:http')
+  const { api } = await import('./api.mjs')
+  const srv = createServer((req, res) => api(req, res, 0)).listen(0, '127.0.0.1')
+  await new Promise(r => srv.once('listening', r))
+  const base = `http://127.0.0.1:${srv.address().port}/api/live`
+  const post = body => fetch(base, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const events = await fetch(base.replace('live', 'events'))
+  await post({ title: 'new', changedAt: 2 })
+  await post({ title: 'old', changedAt: 1 })
+  const reader = events.body.getReader(); let text = ''
+  while (!/"new"/.test(text) || !/live/.test(text)) text += new TextDecoder().decode((await reader.read()).value)
+  await post({ title: 'after', changedAt: 3 })
+  while (!/"after"/.test(text)) text += new TextDecoder().decode((await reader.read()).value)
+  assert.ok(!/"old"/.test(text), 'stale presenter resend ignored')
+  reader.cancel(); srv.close()
+  console.log('relay ok')
+}

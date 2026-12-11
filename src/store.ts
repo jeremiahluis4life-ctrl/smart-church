@@ -141,6 +141,9 @@ export type Mode = 'normal' | 'black' | 'clear' | 'logo'
 export type Live = {
   slide: Slide | null
   next: Slide | null
+  /** The next item's own look; the stage falls back to the live one when an older sender omits it. */
+  nextTheme?: Theme
+  nextBg?: Background
   theme: Theme
   bg?: Theme['bg']
   mode: Mode
@@ -151,7 +154,6 @@ export type Live = {
   stageSlide?: { slide: Slide; theme: Theme; bg?: Background; title: string; startedAt: number } | null
   alertSize?: 's' | 'm' | 'l'
   stageMsg: string
-  notes: string
   title: string
   startedAt: number // when the current slide went live; drives countdowns
   serviceStart?: number
@@ -163,6 +165,8 @@ export type Live = {
   videoControls?: boolean
   churchName: string
   items: { id: string; title: string }[]
+  /** When this presenter last changed anything. With two presenter windows open, screens follow the newest change and ignore the other's 4-second resends. */
+  changedAt?: number
 }
 
 const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('smart-church-live') : null
@@ -170,6 +174,7 @@ let serverOk = true
 
 /** Same-machine windows get it instantly via BroadcastChannel; OBS browser sources and phones via the local server. */
 export function publishLive(live: Live) {
+  live = { ...live, changedAt: Date.now() }
   localStorage.setItem(PREFIX + 'live', JSON.stringify(live))
   channel?.postMessage(live)
   sendToServer(live)
@@ -197,10 +202,11 @@ export function useLive(): Live | null {
     }
   })
   useEffect(() => {
-    const on = (e: MessageEvent<Live>) => setLive(e.data)
+    const take = (next: Live) => setLive(prev => ((next.changedAt ?? 0) < (prev?.changedAt ?? 0) ? prev : next))
+    const on = (e: MessageEvent<Live>) => take(e.data)
     channel?.addEventListener('message', on)
     const es = new EventSource('/api/events')
-    es.addEventListener('live', e => setLive(JSON.parse((e as MessageEvent).data)))
+    es.addEventListener('live', e => take(JSON.parse((e as MessageEvent).data)))
     return () => {
       channel?.removeEventListener('message', on)
       es.close()
