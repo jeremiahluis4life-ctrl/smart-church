@@ -949,3 +949,6 @@ video.bg__fit { background: #000; }
 .preset-form { display: flex; gap: 6px; align-items: center; flex: 1 1 260px; min-width: 0; justify-content: flex-end; }
 .preset-form .field { flex: 1; min-width: 0; max-width: 240px; }
 .lib-heading { display: block; margin: 14px 0 6px; }
+
+.style-ed__foot { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.style-ed__foot .style-ed__hint { margin-right: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

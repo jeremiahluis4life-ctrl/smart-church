@@ -100,8 +100,12 @@ export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList
     <div className="style-ed">
       <header className="ed-bar">
         <input className="ed-bar__name" value={t.name} onChange={e => set({ name: e.target.value })} aria-label="Style name" placeholder="Style name" />
-        {users && themes.length > 1 && presetName === null && (
-          <Dropdown align="right" label={<span className="sr-only">More style actions</span>} items={[{ label: 'Delete this style', danger: true, onSelect: () => onDelete(t.id) }]} />
+        {presetName === null && (!isNew || defaultFor || (users && themes.length > 1)) && (
+          <Dropdown align="right" label={<span className="sr-only">More style actions</span>} items={[
+            ...(!isNew ? [{ label: 'Save as a new preset…', onSelect: () => setPresetName('') }] : []),
+            ...(defaultFor ? [{ label: `Save as default for ${defaultFor}`, onSelect: () => t.name.trim() && save(t, true) }] : []),
+            ...(users && themes.length > 1 ? [{ label: 'Delete this style', danger: true, onSelect: () => onDelete(t.id) }] : []),
+          ]} />
         )}
         {presetName !== null ? (
           // Naming a preset happens right here, so saving the current look takes one name and one click.
@@ -113,17 +117,6 @@ export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList
         ) : (
           <>
         <button className="btn btn--ghost btn--sm" onClick={onClose}>Cancel</button>
-        {!isNew && <button className="btn btn--ghost btn--sm" onClick={() => setPresetName('')} title="Keep this look as a new style you can pick for any item">Save as preset</button>}
-        {defaultFor && <button className="btn btn--ghost btn--sm" onClick={() => save(t, true)} disabled={!t.name.trim()} title={`Save, and give every ${defaultFor} you add from now on this style`}>Save as default for {defaultFor}</button>}
-        {!isNew && usedBy > 1 ? (
-          <>
-            {/* A shared style: say plainly what Save touches, and offer the safe choice. */}
-            <button className="btn btn--ghost btn--sm" onClick={() => save({ ...t, id: uid(), name: `${item.title} style` })} disabled={!t.name.trim()}>Only this item</button>
-            <button className="btn btn--primary btn--sm" onClick={() => save(t)} disabled={!t.name.trim()}>Update all {usedBy}</button>
-          </>
-        ) : (
-          <button className="btn btn--primary btn--sm" onClick={() => save(t)} disabled={!t.name.trim()}>Save</button>
-        )}
           </>
         )}
       </header>
@@ -185,9 +178,20 @@ export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList
               </div>
             </Field>
           </div>
-          {!isNew && <p className="muted style-ed__hint">{usedBy > 1 ? `${usedBy} items in this service use “${t.name}”. Update all changes every one of them; Only this item makes a copy just for “${item.title}”.` : `Saving changes “${t.name}” wherever it is used.`}</p>}
         </div>
       </div>
+      <footer className="style-ed__foot">
+        {!isNew && usedBy > 1 ? (
+          <>
+            {/* A shared style: say plainly what Save touches, and offer the safe choice. */}
+            <span className="muted style-ed__hint">{usedBy} items use “{t.name}”</span>
+            <button className="btn btn--ghost btn--sm" onClick={() => save({ ...t, id: uid(), name: `${item.title} style` })} disabled={!t.name.trim()} title={`Make a copy just for “${item.title}”`}>Only this item</button>
+            <button className="btn btn--primary btn--sm" onClick={() => save(t)} disabled={!t.name.trim()}>Update all {usedBy}</button>
+          </>
+        ) : (
+          <button className="btn btn--primary btn--sm" onClick={() => save(t)} disabled={!t.name.trim()}>Save</button>
+        )}
+      </footer>
     </div>
   )
 }
