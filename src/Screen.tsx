@@ -23,7 +23,7 @@ type Props = {
 }
 
 /** One slide as the congregation sees it. Used for the projector, the monitors and every thumbnail. */
-export function Screen({ slide, theme, bg, mode = 'normal', alert, alertStyle = 'banner', alertPlace = 'bottom', alertSize = 'm', startedAt, transition = 'fade', video, logoId, logoPosition = 'top-right', logoSize = 100, videoControls = true, churchName = 'Smart Church', small }: Props) {
+export function Screen({ slide, theme, bg, mode = 'normal', alert, alertStyle = 'banner', alertPlace = 'bottom', alertSize = 'm', startedAt, transition = 'fade', video, logoId, logoPosition = 'top-right', logoSize = 100, videoControls = true, churchName = 'SMΛT Church', small }: Props) {
   const clockish = slide?.kind === 'countdown' || slide?.kind === 'clock'
   const now = useNow(clockish && !small)
   // A corner logo is a watermark over the slide; only the large centre logo replaces it.

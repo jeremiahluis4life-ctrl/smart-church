@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { api, lanUrls, PIN } from './api.mjs'
+export { PIN }
 
 const PORT = Number(process.env.PORT) || 5174
 const root = fileURLToPath(new URL('./dist/', import.meta.url))
@@ -14,7 +15,7 @@ if (!existsSync(join(root, 'index.html'))) {
   process.exit(1)
 }
 
-createServer(async (req, res) => {
+export const ready = new Promise(listening => createServer(async (req, res) => {
   try {
     if (await api(req, res, PORT)) return
     const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^([/\\])+/, '')
@@ -27,10 +28,11 @@ createServer(async (req, res) => {
     res.end('Server error')
     console.error(e)
   }
-}).listen(PORT, '0.0.0.0', () => {
-  console.log(`\n  Smart Church is running (works offline)\n`)
+}).on('error', e => { console.error(`  Could not start on port ${PORT}: ${e.message}`); listening() }).listen(PORT, process.env.HOST || '0.0.0.0', () => {
+  listening()
+  console.log(`\n  SMΛT Church is running (works offline)\n`)
   console.log(`  This computer:   http://localhost:${PORT}`)
   for (const u of lanUrls(PORT)) console.log(`  Phone remote:    ${u}/?view=remote`)
   console.log(`  OBS lyrics:      http://localhost:${PORT}/?view=lower  (Browser Source)`)
   console.log(`  Remote PIN:      ${PIN}\n`)
-})
+}))

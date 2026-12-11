@@ -1,0 +1,33 @@
+// Windows desktop app: runs the same local server as `npm start` (phone remote, OBS, outputs) and shows it in a window.
+import { app, BrowserWindow, shell } from 'electron'
+import { fileURLToPath } from 'node:url'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const PORT = (process.env.PORT ||= '5174')
+const home = `http://localhost:${PORT}/`
+const win = { backgroundColor: '#0b0d12', autoHideMenuBar: true, icon: fileURLToPath(new URL('../build/icon.png', import.meta.url)) }
+
+function open() {
+  const w = new BrowserWindow({ ...win, width: 1440, height: 900, minWidth: 900, minHeight: 600, title: 'SMΛT Church' })
+  // Projector, stage and lower-third windows open as app windows; any other site opens in the browser.
+  w.webContents.setWindowOpenHandler(({ url }) => url.startsWith(home) ? { action: 'allow', overrideBrowserWindowOptions: win } : (shell.openExternal(url), { action: 'deny' }))
+  w.on('closed', () => app.quit()) // the projector and stage windows close with the presenter
+  w.maximize()
+  w.loadURL(home)
+}
+
+if (!app.requestSingleInstanceLock()) app.quit()
+else {
+  app.on('second-instance', () => { const [w] = BrowserWindow.getAllWindows(); if (w) { w.restore(); w.focus() } })
+  app.on('window-all-closed', () => app.quit())
+  app.whenReady().then(async () => {
+    // one PIN per computer, kept across launches, so phones paired last Sunday still work
+    const pinFile = join(app.getPath('userData'), 'remote-pin.txt')
+    try { process.env.SC_PIN ||= readFileSync(pinFile, 'utf8').trim() } catch {}
+    const { ready, PIN } = await import('../server.mjs')
+    try { writeFileSync(pinFile, PIN) } catch {}
+    await ready // if the port is taken, the window opens whatever is serving it (usually SMΛT Church started with npm start)
+    open()
+  })
+}

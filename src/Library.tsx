@@ -1,17 +1,21 @@
 import { createPortal } from 'react-dom'
+import type { Hymn } from './hymns'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiBibleTranslations, BOOKS, BUNDLED, CHAPTERS, findBooks, hasApiKey, lookup, offlineBible, onlineTranslations, parseRef, removeSaved, saveForOffline, savedTranslations, searchIn, storeImported, type Translation } from './bible'
 import { importBible } from './bibleImport'
 import { Icon } from './icons'
-import { formatDuration, gradients, importSongText, linesToText, type PdfLine, maskDuration, motions, parseDuration, scriptureSuggestions, songSlides, uid, type Background, type ServiceItem, type Settings, type Song } from './data'
+import { defaultTheme, formatDuration, gradients, importSongText, linesToText, type PdfLine, maskDuration, motions, parseDuration, scriptureSuggestions, songSlides, uid, type Background, type ServiceItem, type Settings, type Song } from './data'
 import { BgLayer, Motion } from './Screen'
 import { fetchWithProgress, media, progress, useOnline, useSaved, type MediaInfo } from './store'
 import { Dropdown, Seg, type Toast } from './ui'
 
 type Tab = 'songs' | 'bible' | 'media' | 'backgrounds' | 'timers' | 'more'
 export type AddItem = (i: Omit<ServiceItem, 'id' | 'themeId'> & { themeId?: string }) => void
+/** Puts a looked-up passage in the service and Preview; keep=false leaves it as a draft the next lookup replaces. */
+export type ShowScripture = (i: Pick<ServiceItem, 'title' | 'slides'>, keep: boolean) => void
 
-export function Library({ songs, setSongs, mediaList, setMediaList, addItem, notify, settings, onApplyBg, onEditNew }: {
+export function Library({ songs, setSongs, mediaList, setMediaList, addItem, showScripture, notify, settings, onApplyBg, onEditNew }: {
+  showScripture: ShowScripture
   songs: Song[]
   setSongs: (f: (s: Song[]) => Song[]) => void
   mediaList: MediaInfo[]
@@ -33,7 +37,7 @@ export function Library({ songs, setSongs, mediaList, setMediaList, addItem, not
         ))}
       </div>
       {tab === 'songs' && <Songs songs={songs} setSongs={setSongs} addItem={addItem} notify={notify} settings={settings} onEditNew={onEditNew} />}
-      {tab === 'bible' && <Bible addItem={addItem} notify={notify} />}
+      {tab === 'bible' && <Bible showScripture={showScripture} notify={notify} />}
       {tab === 'media' && <Media mediaList={mediaList} setMediaList={setMediaList} addItem={addItem} notify={notify} onApplyBg={onApplyBg} />}
       {tab === 'backgrounds' && <Backgrounds mediaList={mediaList} setMediaList={setMediaList} onApplyBg={onApplyBg} notify={notify} />}
       {tab === 'timers' && <Timers addItem={addItem} notify={notify} />}
@@ -60,7 +64,17 @@ function Songs({ songs, setSongs, addItem, notify, settings, onEditNew }: {
   const [q, setQ] = useState('')
   const file = useRef<HTMLInputElement>(null)
   const found = songs.filter(s => (s.title + ' ' + s.author + ' ' + s.lyrics + ' ' + (s.ccli ?? '')).toLowerCase().includes(q.toLowerCase()))
-  const add = (s: Song) => addItem({ kind: 'song', songId: s.id, title: s.title, slides: songSlides(s, settings), themeId: settings.songTheme })
+  const add = (s: Song, themeId = settings.songTheme) => addItem({ kind: 'song', songId: s.id, title: s.title, slides: songSlides(s, settings), themeId })
+  // The hymnal loads only when this tab opens; hymns already in your songs are hidden from it.
+  const [hymnal, setHymnal] = useState<Hymn[]>([])
+  useEffect(() => { import('./hymns').then(m => setHymnal(m.hymns)) }, [])
+  const mine = new Set(songs.map(s => s.title.toLowerCase()))
+  const hymnsFound = hymnal.filter(h => !mine.has(h.title.toLowerCase()) && (h.title + ' ' + h.author + ' ' + h.lyrics).toLowerCase().includes(q.toLowerCase()))
+  const addHymn = (h: Hymn) => {
+    const s: Song = { id: uid(), title: h.title, author: h.author, lyrics: h.lyrics, arrangement: h.arrangement, copyright: 'Public Domain' }
+    setSongs(all => [s, ...all])
+    add(s, defaultTheme(settings, 'hymn'))
+  }
 
   const importFiles = async (files: FileList | null) => {
     const list = Array.from(files ?? [])
@@ -108,15 +122,21 @@ function Songs({ songs, setSongs, addItem, notify, settings, onEditNew }: {
               notify(`Deleted “${s.title}”`, { label: 'Undo', run: () => setSongs(all => [s, ...all]) })
             }} />
         ))}
-        {!found.length && <p className="muted pad">No songs match “{q}”.</p>}
+        {!found.length && !hymnsFound.length && <p className="muted pad">No songs match “{q}”.</p>}
       </ul>
+      {!!hymnsFound.length && (
+        <>
+          <span className="label lib-heading">Hymnal · {hymnsFound.length} hymn{hymnsFound.length === 1 ? '' : 's'}</span>
+          <ul className="list">{hymnsFound.map(h => <Row key={h.title} title={h.title} sub={h.author} onClick={() => addHymn(h)} />)}</ul>
+        </>
+      )}
     </>
   )
 }
 
 // ---------------- Bible ----------------
 
-function Bible({ addItem, notify }: { addItem: AddItem; notify: (m: string) => void }) {
+function Bible({ showScripture, notify }: { showScripture: ShowScripture; notify: (m: string) => void }) {
   const online = useOnline()
   const [q, setQ] = useState('')
   const [trId, setTrId] = useSaved('translation', 'KJV')
@@ -153,7 +173,12 @@ function Bible({ addItem, notify }: { addItem: AddItem; notify: (m: string) => v
 
   const passageReady = result && result !== 'loading' ? result : null
   const books = findBooks(q)
-  const add = () => passageReady && (addItem({ kind: 'scripture', title: `${passageReady.title} ${tr.code}`, slides: passageReady.slides }), setQ(''))
+  const add = () => passageReady && (showScripture({ title: `${passageReady.title} ${tr.code}`, slides: passageReady.slides }, true), setQ(''))
+  // A found passage goes straight to Preview, so typing a reference is all it takes to get it ready to project.
+  useEffect(() => {
+    if (passageReady) showScripture({ title: `${passageReady.title} ${tr.code}`, slides: passageReady.slides }, false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [passageReady])
   return (
     <>
       <div className="bible-bar">
@@ -172,7 +197,6 @@ function Bible({ addItem, notify }: { addItem: AddItem; notify: (m: string) => v
         <div className="passage">
           <div className="passage__head">
             <strong>{passageReady.title} <span className="muted">{tr.code} · {passageReady.slides.length} slide{passageReady.slides.length === 1 ? '' : 's'}</span></strong>
-            <button className="btn btn--primary btn--sm" onClick={add} aria-label="Add to service" title="Add to service"><Icon name="plus" size={14} /> Add</button>
           </div>
           {passageReady.slides.map((s, i) => <p key={i}>{s.kind === 'text' && s.text}</p>)}
           {passageReady.slides[0]?.kind === 'text' && passageReady.slides[0].footer && <small className="passage__credit">{passageReady.slides[0].footer}</small>}
@@ -361,7 +385,7 @@ function Media({ mediaList, setMediaList, addItem, notify, onApplyBg }: {
       try {
         if (f.type === 'application/pdf') {
           const ids = await importPdf(f, (p, n) => progress.set({ label: `${f.name}: page ${p} of ${n}`, value: (p - 1) / n }))
-          addItem({ kind: 'pdf', title: f.name.replace(/\.pdf$/i, ''), slides: ids.map((id, k) => ({ kind: 'media', mediaId: id, name: `Slide ${k + 1}`, type: 'image/jpeg' })), themeId: 'plain' })
+          addItem({ kind: 'pdf', title: f.name.replace(/\.pdf$/i, ''), slides: ids.map((id, k) => ({ kind: 'media', mediaId: id, name: `Slide ${k + 1}`, type: 'image/jpeg' })) })
         } else if (/\.(pptx?|key)$/i.test(f.name)) {
           notify('For PowerPoint or Keynote, choose File › Export › PDF, then drop the PDF here.')
         } else if (/^(image|video|audio)\//.test(f.type)) {
@@ -765,7 +789,7 @@ function More({ addItem, notify }: { addItem: AddItem; notify: (m: string) => vo
       <h3>Live feeds</h3>
       <p className="muted">Cameras and capture cards (Blackmagic, Magewell, AJA show up here).</p>
       {cams.length ? (
-        <ul className="list">{cams.map((c, i) => <Row key={c.deviceId} title={c.label || `Camera ${i + 1}`} sub="Live video" onClick={() => addItem({ kind: 'camera', title: c.label || `Camera ${i + 1}`, slides: [{ kind: 'camera', deviceId: c.deviceId, name: c.label || `Camera ${i + 1}` }], themeId: 'plain' })} />)}</ul>
+        <ul className="list">{cams.map((c, i) => <Row key={c.deviceId} title={c.label || `Camera ${i + 1}`} sub="Live video" onClick={() => addItem({ kind: 'camera', title: c.label || `Camera ${i + 1}`, slides: [{ kind: 'camera', deviceId: c.deviceId, name: c.label || `Camera ${i + 1}` }] })} />)}</ul>
       ) : <button className="btn btn--ghost btn--sm" onClick={findCams}>Find cameras</button>}
 
       <h3>Web page or YouTube</h3>
@@ -777,7 +801,7 @@ function More({ addItem, notify }: { addItem: AddItem; notify: (m: string) => vo
           // new URL() happily accepts "not a url"; a real address has no spaces and a dotted host (or is localhost)
           if (/\s/.test(url.trim()) || !(u.hostname.includes('.') || u.hostname === 'localhost')) throw new Error('bad address')
           if (/youtube\.com\/(@|c\/|user\/)/.test(u.href)) return notify('YouTube can’t play a channel’s @name link. Open the live stream, press Share, and paste that link.')
-          addItem({ kind: 'web', title: u.hostname, slides: [{ kind: 'web', url: u.href, name: u.hostname }], themeId: 'plain' })
+          addItem({ kind: 'web', title: u.hostname, slides: [{ kind: 'web', url: u.href, name: u.hostname }] })
           setUrl('')
         } catch { notify('That doesn’t look like a web address') }
       }}>

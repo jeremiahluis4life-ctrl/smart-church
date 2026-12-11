@@ -1,4 +1,4 @@
-# Smart Church
+# SMΛT Church
 
 Worship presentation (EasyWorship-style) with OBS control built in. Works offline.
 Full feature audit: `../FEATURE-MAP.md`.

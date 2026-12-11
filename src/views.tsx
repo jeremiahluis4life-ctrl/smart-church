@@ -85,7 +85,7 @@ export function Remote() {
   const send = async (cmd: string, itemId?: string) => {
     try {
       const r = await fetch('/api/cmd', { method: 'POST', headers: { 'content-type': 'application/json', 'x-pin': pin }, body: JSON.stringify({ cmd, itemId }) })
-      setErr(r.status === 403 ? 'Wrong PIN. It’s shown in Smart Church › Settings.' : r.ok ? '' : 'The presenter computer didn’t respond.')
+      setErr(r.status === 403 ? 'Wrong PIN. It’s shown in SMΛT Church › Settings.' : r.ok ? '' : 'The presenter computer didn’t respond.')
       if (navigator.vibrate) navigator.vibrate(10)
     } catch {
       setErr('Can’t reach the presenter computer. Same Wi-Fi?')
@@ -94,7 +94,7 @@ export function Remote() {
   return (
     <div className="remote">
       <header className="remote__head">
-        <strong>{live?.title || 'Smart Church remote'}</strong>
+        <strong>{live?.title || 'SMΛT Church remote'}</strong>
         <input className="field field--sm" value={pin} inputMode="numeric" placeholder="PIN" aria-label="Remote PIN" onChange={e => { setPin(e.target.value); localStorage.setItem('sc1:remotePin', e.target.value) }} />
       </header>
       {err && <p className="remote__err" role="alert">{err}</p>}

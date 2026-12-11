@@ -6,7 +6,7 @@ import { Seg, Select, Toggle } from './ui'
 
 export type Usage = { songId: string; title: string; ccli?: string; date: string }
 
-export function SettingsPanel({ settings, setSettings, themes, usage, setUsage, setMediaList, notify }: {
+export function SettingsPanel({ settings, setSettings, usage, setUsage, setMediaList, notify }: {
   settings: Settings
   setSettings: (f: (s: Settings) => Settings) => void
   themes: Theme[]
@@ -24,7 +24,6 @@ export function SettingsPanel({ settings, setSettings, themes, usage, setUsage, 
     fetch('/api/info').then(r => (r.ok ? r.json() : null)).then(setServer, () => setServer(null))
   }, [])
 
-  const themeOpts = themes.map(t => ({ value: t.id, label: t.name }))
 
   const backup = async () => {
     try {
@@ -60,7 +59,7 @@ export function SettingsPanel({ settings, setSettings, themes, usage, setUsage, 
       setTimeout(() => location.reload(), 600)
     } catch {
       progress.set(null)
-      notify('That file isn’t a Smart Church backup.')
+      notify('That file isn’t a SMΛT Church backup.')
     }
   }
 
@@ -147,8 +146,6 @@ export function SettingsPanel({ settings, setSettings, themes, usage, setUsage, 
             <Row label="Preview before live" hint="Clicking a slide previews it; press Enter to send it live.">
               <Toggle label="Preview before live" checked={settings.previewFirst} onChange={previewFirst => set({ previewFirst })} />
             </Row>
-            <Row label="Song theme" hint="Used for songs you add."><Select label="Default song theme" value={settings.songTheme} onChange={songTheme => set({ songTheme })} options={themeOpts} /></Row>
-            <Row label="Scripture theme" hint="Used for passages you add."><Select label="Default scripture theme" value={settings.scriptureTheme} onChange={scriptureTheme => set({ scriptureTheme })} options={themeOpts} /></Row>
           </Group>
         )}
 
@@ -182,7 +179,7 @@ export function SettingsPanel({ settings, setSettings, themes, usage, setUsage, 
                 <Row label="Stream Deck / Companion" hint="HTTP GET; also prev, black, clear, logo." stack><Copy text={`/api/cmd/next?pin=${server.pin}`} notify={notify} /></Row>
               </>
             ) : (
-              <p className="set-note">Start Smart Church with <code>npm start</code> to turn on the phone remote and OBS overlay. They run on the local network, no internet needed.</p>
+              <p className="set-note">The Windows app turns on the phone remote and OBS overlay by itself (in a browser, start it with <code>npm start</code>). They run on the local network, no internet needed.</p>
             )}
             <Row label="MIDI control" hint="C4 next · B3 back · C♯4 black · D4 clear · D♯4 logo">
               <Toggle label="MIDI control" checked={settings.midi} onChange={midi => set({ midi })} />
@@ -270,7 +267,7 @@ function LogoPreview({ id, name }: { id?: string; name: string }) {
   const url = useMediaUrl(id)
   return (
     <div className="logo-preview" aria-label="Logo screen preview">
-      {id && url ? <img src={url} alt="Church logo" /> : <span>{name || 'Smart Church'}</span>}
+      {id && url ? <img src={url} alt="Church logo" /> : <span>{name || 'SMΛT Church'}</span>}
     </div>
   )
 }

@@ -217,7 +217,7 @@ export function Preloader({ steps }: { steps: boolean[] }) {
   if (gone) return null
   return (
     <div className={`preloader ${ready ? 'is-done' : ''}`} aria-hidden={ready}>
-      <div className="preloader__mark">Smart Church</div>
+      <div className="preloader__mark">SMΛT Church</div>
       <div className="preloader__track"><div style={{ transform: `scaleX(${(done + 0.4) / (steps.length + 0.4)})` }} /></div>
     </div>
   )

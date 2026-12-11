@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { defaultSettings, describeTheme, sectionTone, seedSongs, seedThemes, songSlides, THEME_RENAMES, THEMES_RETIRED, uid, isScriptureLabel, type Background, type Schedule, type ServiceItem, type Settings, type Slide, type Song, type Theme } from './data'
+import { defaultSettings, defaultTheme, kindPlural, setDefaultTheme, describeTheme, sectionTone, seedSongs, seedThemes, songSlides, THEME_RENAMES, THEMES_RETIRED, uid, isScriptureLabel, type Background, type Schedule, type ServiceItem, type Settings, type Slide, type Song, type Theme } from './data'
 import { SongEditor, TextEditor, ThemeEditor } from './Editors'
-import { Library, type AddItem } from './Library'
+import { hymns } from './hymns'
+import { Library, type AddItem, type ShowScripture } from './Library'
 import { useObs } from './obs'
 import { countdownLeft, Mark, Screen } from './Screen'
 import { SettingsPanel, type Usage } from './Settings'
@@ -103,6 +104,7 @@ export default function App() {
     if (!item || !slide) return
     if (slide.kind === 'audio') return setAudioAt({ itemId, index }) // audio plays under slides; never replaces the screen
     setLiveAt({ itemId, index })
+    if (item.draft) updateItem(itemId, { draft: false }) // shown on screen: keep it in the service
     setSent({ slide, theme: themeOf(item), bg: item.bg })
     setStartedAt(Date.now())
     setServiceStart(s => s ?? Date.now())
@@ -135,14 +137,25 @@ export default function App() {
   const clickSlide = (itemId: string, index: number) => (settings.previewFirst ? setPreviewAt({ itemId, index }) : goLive(itemId, index))
   const takePreview = () => previewAt && goLive(previewAt.itemId, previewAt.index)
 
+  /** Songs that came from the hymnal get the hymn default. */
+  const kindKey = (i: ServiceItem) => (i.kind === 'song' && hymns.some(h => h.title === songs.find(s => s.id === i.songId)?.title) ? 'hymn' : i.kind)
   const addItem: AddItem = item => {
-    const themeId = item.themeId ?? (item.kind === 'scripture' ? settings.scriptureTheme : settings.songTheme)
+    const themeId = item.themeId ?? defaultTheme(settings, item.kind)
     const full: ServiceItem = { ...item, id: uid(), themeId: themes.some(t => t.id === themeId) ? themeId : themes[0].id }
     setService(s => [...s, full])
     if (full.kind !== 'header') setSelectedId(full.id)
     if (full.kind === 'audio') setAudioAt({ itemId: full.id, index: 0 }) // ready in Live, paused
     if (full.kind === 'text' && full.slides.length === 1 && full.slides[0].kind === 'text' && !full.slides[0].text) { setEditing('text'); setPane('slides') } // blank text: start typing
     notify(`Added “${item.title}”`)
+  }
+  const showScripture: ShowScripture = ({ title, slides }, keep) => {
+    const draft = service.find(i => i.draft)
+    const id = draft?.id ?? uid()
+    const themeId = themes.some(t => t.id === settings.scriptureTheme) ? settings.scriptureTheme : themes[0].id
+    setService(s => [...s.filter(i => i.id !== id), { ...(draft ?? { id, kind: 'scripture', themeId }), title, slides, draft: !keep }]) // newest lookup sits at the end
+    setSelectedId(id)
+    setPreviewAt({ itemId: id, index: 0 })
+    if (keep) notify(`Added “${title}”`)
   }
   const updateItem = (id: string, p: Partial<ServiceItem>) => setService(s => s.map(i => (i.id === id ? { ...i, ...p } : i)))
   // Text items are rebuilt from `source` when edited as a whole, so keep it in step.
@@ -223,7 +236,7 @@ export default function App() {
     <div className="app" data-pane={pane} style={{ '--w-lib': `${layout.lib}px`, '--w-svc': `${layout.svc}px`, '--w-live': `${layout.live}px` } as React.CSSProperties}>
       <Preloader steps={[true, fontsReady, mediaReady]} />
       <header className="topbar">
-        <div className="brand"><Mark /> Smart Church</div>
+        <div className="brand"><Mark /> SMΛT Church</div>
         <div className="topbar__status">
           {!online && <span className="pill" title="Everything except streaming and online backgrounds keeps working">Offline</span>}
           {obs.streaming && <OnAir since={obs.streamSince} />}
@@ -235,7 +248,7 @@ export default function App() {
       </header>
 
       <Panel className="p-library" title="Library" resize={<Resizer side="right" label="Resize library" min={240} max={440} value={layout.lib} onChange={lib => setLayout(l => ({ ...l, lib }))} onReset={() => setLayout(l => ({ ...l, lib: LAYOUT.lib }))} />}>
-        <Library songs={songs} setSongs={setSongs} mediaList={mediaList} setMediaList={setMediaList} addItem={addItem} notify={notify} settings={settings} onApplyBg={applyBg} onEditNew={() => setEditing('newSong')} />
+        <Library songs={songs} setSongs={setSongs} mediaList={mediaList} setMediaList={setMediaList} addItem={addItem} showScripture={showScripture} notify={notify} settings={settings} onApplyBg={applyBg} onEditNew={() => setEditing('newSong')} />
       </Panel>
 
       <Panel className="p-service" title={schedule.name} sub={`${plural(service.filter(i => i.kind !== 'header').length, 'item')}${liveItem ? ` · on item ${Math.max(0, service.filter(i => i.kind !== 'header').findIndex(i => i.id === liveItem.id)) + 1}` : ''}`} resize={<Resizer side="right" label="Resize service list" min={190} max={380} value={layout.svc} onChange={svc => setLayout(l => ({ ...l, svc }))} onReset={() => setLayout(l => ({ ...l, svc: LAYOUT.svc }))} />} aside={
@@ -250,7 +263,7 @@ export default function App() {
 
       <Panel className="p-slides" title={selected?.title ?? 'Slides'} aside={selected && !editing && selected.kind !== 'audio' && (
         <>
-          <StyleMenu themes={themes} value={selected.themeId} usage={id => service.filter(i => i.themeId === id && i.kind !== 'header').length} onChange={themeId => updateItem(selected.id, { themeId })} onEdit={() => setEditing('theme')} onNew={() => setEditing('newTheme')} />
+          <StyleMenu themes={themes} value={selected.themeId} kind={kindPlural[kindKey(selected)]} isDefault={defaultTheme(settings, kindKey(selected)) === selected.themeId} onMakeDefault={() => { setSettings(s => ({ ...s, ...setDefaultTheme(s, kindKey(selected), selected.themeId) })); notify(`New ${kindPlural[kindKey(selected)]} will use “${themes.find(t => t.id === selected.themeId)?.name}”`) }} usage={id => service.filter(i => i.themeId === id && i.kind !== 'header').length} onChange={themeId => updateItem(selected.id, { themeId })} onEdit={() => setEditing('theme')} onNew={() => setEditing('newTheme')} />
           {editingSong && <button className="btn btn--ghost btn--sm" onClick={() => setEditing('song')}>Edit lyrics</button>}
           {selected.kind === 'text' && <button className="btn btn--ghost btn--sm" onClick={() => setEditing('text')}>Edit text</button>}
         </>
@@ -277,18 +290,19 @@ export default function App() {
             setEditing(null)
           }} />
         ) : editing === 'theme' || editing === 'newTheme' ? (
-          <ThemeEditor themes={themes} themeId={selected.themeId} item={selected} onSaveSlide={(i, slide) => saveSlide(selected, i, slide)} usedBy={service.filter(i => i.themeId === selected.themeId && i.kind !== 'header').length} startNew={editing === 'newTheme'} mediaList={mediaList} onClose={() => setEditing(null)}
+          <ThemeEditor themes={themes} themeId={selected.themeId} item={selected} defaultFor={kindPlural[kindKey(selected)]} onSaveSlide={(i, slide) => saveSlide(selected, i, slide)} usedBy={service.filter(i => i.themeId === selected.themeId && i.kind !== 'header').length} startNew={editing === 'newTheme'} mediaList={mediaList} onClose={() => setEditing(null)}
             onDelete={id => {
               setThemes(all => all.filter(t => t.id !== id))
               setSchedules(all => all.map(s => ({ ...s, items: s.items.map(i => (i.themeId === id ? { ...i, themeId: themes.find(t => t.id !== id)!.id } : i)) })))
               setEditing(null)
               notify('Style deleted')
             }}
-            onSave={(t, keepItemBg) => {
+            onSave={(t, keepItemBg, asDefault) => {
               setThemes(all => (all.some(x => x.id === t.id) ? all.map(x => (x.id === t.id ? t : x)) : [...all, t]))
+              if (asDefault) setSettings(s => ({ ...s, ...setDefaultTheme(s, kindKey(selected), t.id) }))
               updateItem(selected.id, { themeId: t.id, bg: keepItemBg ? selected.bg : undefined })
               setEditing(null)
-              notify(`Style “${t.name}” saved${selected.id === liveAt?.itemId ? '. Press Update live to show it on screen.' : ''}`)
+              notify(`Style “${t.name}” saved${asDefault ? ` as the default for ${kindPlural[kindKey(selected)]}` : ''}${selected.id === liveAt?.itemId ? '. Press Update live to show it on screen.' : ''}`)
             }} />
         ) : selected.kind === 'audio' ? (
           <Empty title={selected.title} body="Audio plays under your slides, not on the screen. It's ready in the Live panel: press Play there to start it." />
@@ -389,7 +403,7 @@ export default function App() {
       {!presenter && (
         <div className="takeover" role="alertdialog" aria-labelledby="takeover-title">
           <div className="takeover__card">
-            <h2 id="takeover-title">Smart Church is open in another window</h2>
+            <h2 id="takeover-title">SMΛT Church is open in another window</h2>
             <p className="muted">Only one window can control the screens at a time, so this one is paused. Close the other window, or move control here.</p>
             <button className="btn btn--primary" onClick={takeOver}>Use this window</button>
           </div>
@@ -488,7 +502,7 @@ function ScheduleMenu({ schedules, current, setSchedules, setScheduleId, notify 
           if (data.app !== 'smart-church-service' || !Array.isArray(data.items)) throw new Error()
           add({ id: uid(), name: data.name || 'Imported service', items: data.items })
           notify('Service imported. Media files come from this computer’s library.')
-        } catch { notify('That file isn’t a Smart Church service.') } finally { e.target.value = '' }
+        } catch { notify('That file isn’t a SMΛT Church service.') } finally { e.target.value = '' }
         e.target.value = ''
       }} />
     </>
@@ -577,7 +591,7 @@ function ServiceList({ service, setService, selectedId, liveId, onSelect, notify
 }
 
 /** The look of an item's slides: pick a saved style, or edit/create one. */
-function StyleMenu({ themes, value, usage, onChange, onEdit, onNew }: { themes: Theme[]; value: string; usage: (id: string) => number; onChange: (id: string) => void; onEdit: () => void; onNew: () => void }) {
+function StyleMenu({ themes, value, kind, isDefault, onMakeDefault, usage, onChange, onEdit, onNew }: { themes: Theme[]; value: string; kind: string; isDefault: boolean; onMakeDefault: () => void; usage: (id: string) => number; onChange: (id: string) => void; onEdit: () => void; onNew: () => void }) {
   const current = themes.find(t => t.id === value)
   return (
     <Dropdown align="right" wide label={<><span className="muted">Style</span> {current?.name ?? 'None'}</>} items={[
@@ -592,6 +606,7 @@ function StyleMenu({ themes, value, usage, onChange, onEdit, onNew }: { themes: 
       })),
       'divider' as const,
       { label: <><Icon name="pencil" size={14} /> Edit “{current?.name}”…</>, onSelect: onEdit },
+      ...(isDefault ? [] : [{ label: <><Icon name="check" size={14} /> Use “{current?.name}” for new {kind}</>, onSelect: onMakeDefault }]),
       { label: <><Icon name="plus" size={14} /> New style…</>, onSelect: onNew },
     ]} />
   )
@@ -647,7 +662,7 @@ function OutputButtons({ notify, stageTitle, pickTitle, onStagePick, onStageFoll
         if (s) features = `popup,left=${s.availLeft},top=${s.availTop},width=${s.availWidth},height=${s.availHeight}`
       } catch { /* permission declined: open normally */ }
     }
-    if (!window.open(`${location.pathname}?view=${view}`, `sc-${view}`, features)) notify('Allow pop-ups for Smart Church to open output windows')
+    if (!window.open(`${location.pathname}?view=${view}`, `sc-${view}`, features)) notify('Allow pop-ups for SMΛT Church to open output windows')
   }
   return (
     <Dropdown align="right" label="Outputs" items={[

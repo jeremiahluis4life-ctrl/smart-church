@@ -54,7 +54,7 @@ const colors = ['#ffffff', '#fff6e0', '#e6f2ff', '#1d1a14', '#ffd166']
 /** Matches the .size-* rules in index.css, so the slider starts where the old S/M/L/XL setting was. */
 const SIZE_CQW = { s: 3.6, m: 4.6, l: 5.6, xl: 6.8 } as const
 
-export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList, onSave, onSaveSlide, onDelete, onClose }: {
+export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList, defaultFor, onSave, onSaveSlide, onDelete, onClose }: {
   /** Saves edited words on the previewed slide. */
   onSaveSlide: (index: number, slide: Slide) => void
   themes: Theme[]
@@ -64,7 +64,9 @@ export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList
   item: ServiceItem
   startNew?: boolean
   mediaList: MediaInfo[]
-  onSave: (t: Theme, keepItemBg: boolean) => void
+  /** e.g. "hymns": offers to save this look as the style new ones get. */
+  defaultFor?: string
+  onSave: (t: Theme, keepItemBg: boolean, asDefault?: boolean) => void
   onDelete: (id: string) => void
   onClose: () => void
 }) {
@@ -74,6 +76,7 @@ export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList
   })
   // An item can carry its own background (picked in the Backgrounds tab); it wins over the style's.
   const [keepItemBg, setKeepItemBg] = useState(!!item.bg)
+  const [presetName, setPresetName] = useState<string | null>(null) // non-null while naming a new preset
   const set = (p: Partial<Theme>) => setT(prev => ({ ...prev, ...p }))
   const isNew = !themes.some(x => x.id === t.id)
   const users = themes.length > 1 && !isNew
@@ -86,9 +89,9 @@ export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList
   const [words, setWords] = useState(() => wordsOf(first))
   const withWords = (s: Slide): Slide => (s.kind === 'countdown' ? { ...s, label: words } : s.kind === 'text' || s.kind === 'media' ? { ...s, text: words } : s)
   const sample = first ? withWords(first) : { kind: 'text' as const, text: 'Amazing grace! How sweet the sound\nThat saved a wretch like me!' }
-  const save = (theme: Theme) => {
+  const save = (theme: Theme, asDefault = false) => {
     if (first && words !== wordsOf(first) && (first.kind !== 'text' || words.trim())) onSaveSlide(firstIndex, withWords(first))
-    onSave(theme, keepItemBg)
+    onSave(theme, keepItemBg, asDefault)
   }
   const pickBg = (bg: Background) => { set({ bg }); setKeepItemBg(false) }
   const isBg = (bg: Background) => !keepItemBg && JSON.stringify(bg) === JSON.stringify(t.bg)
@@ -97,11 +100,21 @@ export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList
     <div className="style-ed">
       <header className="ed-bar">
         <input className="ed-bar__name" value={t.name} onChange={e => set({ name: e.target.value })} aria-label="Style name" placeholder="Style name" />
-        <Dropdown align="right" label={<span className="sr-only">More style actions</span>} items={[
-          { label: 'Save as a new style', onSelect: () => setT({ ...t, id: uid(), name: `${t.name} copy` }) },
-          ...(users && themes.length > 1 ? [{ label: 'Delete this style', danger: true, onSelect: () => onDelete(t.id) }] : []),
-        ]} />
+        {users && themes.length > 1 && presetName === null && (
+          <Dropdown align="right" label={<span className="sr-only">More style actions</span>} items={[{ label: 'Delete this style', danger: true, onSelect: () => onDelete(t.id) }]} />
+        )}
+        {presetName !== null ? (
+          // Naming a preset happens right here, so saving the current look takes one name and one click.
+          <form className="preset-form" onSubmit={e => { e.preventDefault(); if (presetName.trim()) save({ ...t, id: uid(), name: presetName.trim() }) }}>
+            <input className="field field--sm" autoFocus value={presetName} onChange={e => setPresetName(e.target.value)} onKeyDown={e => e.key === 'Escape' && setPresetName(null)} placeholder="Preset name, e.g. Easter" aria-label="Preset name" maxLength={40} />
+            <button type="button" className="btn btn--ghost btn--sm" onClick={() => setPresetName(null)}>Back</button>
+            <button className="btn btn--primary btn--sm" disabled={!presetName.trim()}>Save preset</button>
+          </form>
+        ) : (
+          <>
         <button className="btn btn--ghost btn--sm" onClick={onClose}>Cancel</button>
+        {!isNew && <button className="btn btn--ghost btn--sm" onClick={() => setPresetName('')} title="Keep this look as a new style you can pick for any item">Save as preset</button>}
+        {defaultFor && <button className="btn btn--ghost btn--sm" onClick={() => save(t, true)} disabled={!t.name.trim()} title={`Save, and give every ${defaultFor} you add from now on this style`}>Save as default for {defaultFor}</button>}
         {!isNew && usedBy > 1 ? (
           <>
             {/* A shared style: say plainly what Save touches, and offer the safe choice. */}
@@ -110,6 +123,8 @@ export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList
           </>
         ) : (
           <button className="btn btn--primary btn--sm" onClick={() => save(t)} disabled={!t.name.trim()}>Save</button>
+        )}
+          </>
         )}
       </header>
 

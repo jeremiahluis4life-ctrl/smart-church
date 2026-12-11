@@ -24,3 +24,7 @@ dist-ssr
 *.sw?
 
 .impeccable
+release
+site/.taste-skill
+site/app
+site/shots

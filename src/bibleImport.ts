@@ -1,4 +1,4 @@
-// Read Bible files a church has licensed (OSIS, Zefania, USFX XML, or JSON) into Smart Church's format.
+// Read Bible files a church has licensed (OSIS, Zefania, USFX XML, or JSON) into SMΛT Church's format.
 // Pure functions, no DOM, so the self-test can run them in Node.
 import { BOOKS, type BibleData } from './bible.ts'
 
@@ -112,6 +112,6 @@ export function importBible(fileName: string, raw: string): BibleData {
     data = b.done(name || stem, code)
   }
   const verses = data.books.reduce((n, bk) => n + bk.chapters.reduce((m, c) => m + c.filter(Boolean).length, 0), 0)
-  if (!verses) throw new Error('No verses found. Supported files: OSIS, Zefania or USFX XML, or Smart Church JSON.')
+  if (!verses) throw new Error('No verses found. Supported files: OSIS, Zefania or USFX XML, or SMΛT Church JSON.')
   return data
 }

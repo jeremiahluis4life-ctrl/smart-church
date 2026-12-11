@@ -35,7 +35,7 @@ export type Theme = {
 
 export type Song = { id: string; title: string; author: string; lyrics: string; copyright?: string; ccli?: string; arrangement?: string; lines?: number }
 export type ItemKind = 'song' | 'scripture' | 'media' | 'countdown' | 'clock' | 'header' | 'text' | 'camera' | 'web' | 'audio' | 'pdf'
-export type ServiceItem = { id: string; title: string; kind: ItemKind; songId?: string; themeId: string; slides: Slide[]; notes?: string; bg?: Background; source?: string }
+export type ServiceItem = { id: string; title: string; kind: ItemKind; songId?: string; themeId: string; slides: Slide[]; notes?: string; bg?: Background; source?: string; /** Scripture typed in the Bible tab and not yet shown or kept: the next lookup replaces it. */ draft?: boolean }
 export type Schedule = { id: string; name: string; items: ServiceItem[]; preset?: boolean }
 export type Transition = 'fade' | 'cut' | 'slide' | 'zoom' | 'blur'
 export type LogoPosition = 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left' | 'center'
@@ -54,12 +54,14 @@ export type Settings = {
   ui: 'dark' | 'light'
   songTheme: string
   scriptureTheme: string
+  /** Default style for each other kind of item (and hymns), set in Settings. */
+  themeFor?: Partial<Record<ItemKind | 'hymn', string>>
   midi: boolean
   apiBibleKey?: string
 }
 
 export const defaultSettings: Settings = {
-  churchName: 'Smart Church', logoPosition: 'top-right', transition: 'fade', previewFirst: false, copyright: 'none', ccliLicense: '', ui: 'dark', songTheme: 'dusk', scriptureTheme: 'paper', midi: false,
+  churchName: 'SMΛT Church', logoPosition: 'top-right', transition: 'fade', previewFirst: false, copyright: 'none', ccliLicense: '', ui: 'dark', songTheme: 'dusk', scriptureTheme: 'paper', midi: false,
 }
 
 export const uid = () => Math.random().toString(36).slice(2, 10)
@@ -88,8 +90,8 @@ export function describeTheme(t: Theme) {
 }
 
 export const gradients = [
-  'radial-gradient(120% 90% at 20% 10%, #3b2a6b 0%, #14112b 55%, #07060f 100%)',
-  'linear-gradient(160deg, #f6c38b 0%, #d9707a 50%, #4a2c5e 100%)',
+  'radial-gradient(120% 90% at 20% 10%, #1c4a52 0%, #0b1e22 55%, #050c0e 100%)',
+  'linear-gradient(160deg, #f6c38b 0%, #d9707a 50%, #5a2e24 100%)',
   'radial-gradient(110% 90% at 80% 0%, #1f6f8b 0%, #0b2a3d 55%, #04111a 100%)',
   'linear-gradient(180deg, #f5f1e8 0%, #e8e1d1 100%)',
   'linear-gradient(135deg, #0f2027 0%, #203a43 50%, #2c5364 100%)',
@@ -321,3 +323,15 @@ export const formatDuration = (secs: number) => {
   const h = Math.floor(secs / 3600), m = Math.floor((secs % 3600) / 60), s = secs % 60
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`
 }
+
+/** How a kind of item is named in "Use for new …". */
+export const kindPlural: Record<ItemKind | 'hymn', string> = {
+  song: 'songs', hymn: 'hymns', scripture: 'scripture', text: 'text slides', media: 'pictures and videos', pdf: 'PDF slides',
+  countdown: 'countdowns', clock: 'clocks', camera: 'cameras', web: 'web pages', header: 'sections', audio: 'audio',
+}
+export const setDefaultTheme = (s: Settings, k: ItemKind | 'hymn', id: string): Partial<Settings> =>
+  k === 'song' ? { songTheme: id } : k === 'scripture' ? { scriptureTheme: id } : { themeFor: { ...s.themeFor, [k]: id } }
+
+/** The style a newly added item gets: its own default, else songs' (hymns fall back to songs). */
+export const defaultTheme = (s: Settings, k: ItemKind | 'hymn'): string =>
+  k === 'song' ? s.songTheme : k === 'scripture' ? s.scriptureTheme : s.themeFor?.[k] ?? (k === 'web' || k === 'camera' ? 'plain' : s.songTheme)

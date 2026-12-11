@@ -1,4 +1,4 @@
-# Smart Church: live test checklist
+# SMΛT Church: live test checklist
 
 ## Before you start
 - [ ] Start the app with `npm start` in the smart-church folder. Note the **Remote PIN** and **Phone remote** address it prints.

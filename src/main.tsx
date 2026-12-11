@@ -10,6 +10,6 @@ import { Lower, Output, Remote, Stage } from './views'
 const view = new URLSearchParams(location.search).get('view')
 const views = { output: [Output, 'Projector'], stage: [Stage, 'Stage'], lower: [Lower, 'Lower third'], remote: [Remote, 'Remote'] } as const
 const [View, name] = views[view as keyof typeof views] ?? [App, '']
-document.title = name ? `Smart Church · ${name}` : 'Smart Church'
+document.title = name ? `SMΛT Church · ${name}` : 'SMΛT Church'
 
 createRoot(document.getElementById('root')!).render(<StrictMode><View /></StrictMode>)

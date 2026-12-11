@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en" data-type="software" data-radius="soft" data-ground="sand" data-buttons="tonal" data-motion>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SMΛT Church: presentation software for churches</title>
+<meta name="description" content="Put songs, scripture and notices on the projector from one Windows laptop. 68 hymns and the KJV Bible built in, and it runs with the internet off.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="SMΛT Church: presentation software for churches">
+<meta property="og:description" content="Songs, scripture and notices on the projector from one laptop, with a phone remote and a stage screen.">
+<meta property="og:image" content="share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#f7f9f8">
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400..700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/system.css">
+<link rel="stylesheet" href="assets/ui/cards.css">
+<link rel="stylesheet" href="assets/motion/motion.css">
+<link rel="stylesheet" href="assets/backgrounds/backgrounds.css">
+<link rel="stylesheet" href="assets/layout/layout.css">
+<link rel="stylesheet" href="assets/icons/icon.css">
+<style>
+:root {
+  --p-bg: #f7f9f8; --p-surface: #ebf0ee; --p-ink: #06525c; --p-muted: #18545c;
+  --p-accent: #06525c; --p-accent-ink: #f7f9f8; --p-action: #06525c; --p-action-ink: #f7f9f8;
+  --p-inv-bg: #06525c; --p-inv-surface: #205d66; --p-inv-ink: #f7f9f8; --p-inv-muted: #c1d0d2;
+  --p-inv-accent: #f7f9f8; --p-inv-accent-ink: #06525c; --p-inv-action: #f7f9f8; --p-inv-action-ink: #06525c;
+  --font-display: "Outfit", system-ui, sans-serif;
+  --font-text: "Outfit", system-ui, sans-serif;
+  --font-mono: "DM Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display-weight: 400;
+  --display-tracking: -0.03em;
+  --display-tracking-xl: -0.04em;
+}
+/* the brand's A is an inverted V: the letter stays in the text (copy, search, screen readers say "SMAT"), drawn as a chevron */
+.lam { position: relative; -webkit-text-fill-color: transparent; }
+.lam::after { content: ""; position: absolute; left: 6%; right: 6%; top: 24%; bottom: 20%; background: currentColor; clip-path: polygon(0 100%, 41% 0, 59% 0, 100% 100%, 82% 100%, 50% 24%, 18% 100%); }
+.logo-svg { width: 1.15em; height: 1.15em; flex: none; }
+/* the collage: real screenshots of the app */
+.ly-collage { container-type: inline-size; }
+.ly-collage .ly-piece { box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 24px 50px -24px rgb(0 0 0 / .45); background: #0b0d12; }
+.ly-collage .ly-piece img { width: 100%; height: 100%; object-fit: cover; object-position: 0 0; display: block; }
+.pc-phone { border-radius: 4.6cqw; padding: 1.2cqw; }
+.pc-phone img { border-radius: 3.6cqw; }
+.pc-hymns { background: #fff !important; color: #14181c; padding: 3.4cqw; display: grid; gap: 1.4cqw; font: 400 max(13px, 1.9cqw)/1.3 var(--font-text); }
+.pc-hymns b { font-weight: 600; font-size: max(13px, 2.2cqw); color: #06525c; }
+.pc-hymns .ln { display: flex; justify-content: space-between; gap: 2cqw; padding-top: 1.3cqw; border-top: 1px solid #e6ecea; }
+.pc-hymns .ln em { font-style: normal; color: #5d6b70; }
+.pc-tag { width: max-content !important; max-width: 92%; white-space: nowrap; background: #fff !important; color: #14181c; padding: 2.4cqw 3cqw; font: 500 max(13px, 2cqw)/1.25 var(--font-text); display: flex; gap: 1.6cqw; align-items: center; }
+.pc-tag i { width: 1.6cqw; height: 1.6cqw; min-width: 8px; min-height: 8px; border-radius: 50%; background: #e5484d; }
+@media (max-width: 639px) { .pc-hymns .ln:nth-of-type(n+4) { display: none; } }
+/* the presenter window, big */
+.shot { border-radius: var(--r-lg, 16px); overflow: hidden; box-shadow: 0 1px 2px rgb(0 0 0 / .1), 0 40px 80px -40px rgb(6 82 92 / .55); background: #0b0d12; }
+.shot img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 0 0; }
+.shot--app { margin-top: var(--s-8); aspect-ratio: 1600 / 820; }
+.card .panel--screen { display: grid; place-items: center; }
+.card .panel--screen img { width: 86%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 10px; box-shadow: 0 30px 60px -30px rgb(0 0 0 / .6); }
+.card .panel--phone { position: relative; overflow: hidden; }
+.card .panel--phone img { position: absolute; top: 8%; left: 50%; translate: -50% 0; height: 100%; width: auto; border-radius: 22px; box-shadow: 0 30px 60px -30px rgb(0 0 0 / .6); }
+.hymn-list { display: grid; align-content: start; background: #fff; padding: var(--s-6); gap: 0; height: 100%; }
+.hymn-list span { display: flex; justify-content: space-between; gap: var(--s-4); padding: var(--s-3) 0; border-top: 1px solid var(--line); font-size: 15px; color: var(--p-ink); }
+.hymn-list span em { font-style: normal; color: var(--p-muted); }
+.offline__type { font: var(--display-weight) clamp(56px, 11vw, 168px)/0.95 var(--font-display); letter-spacing: var(--display-tracking-xl); margin: 0; max-width: 12ch; }
+.stat { border-top: 1px solid var(--line); padding-top: var(--s-4); display: grid; gap: var(--s-2); }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-5); counter-reset: step; }
+.steps li { counter-increment: step; margin: 0; padding: 0; }
+.steps h3::before { content: counter(step) "  "; color: var(--p-inv-muted); font-variant-numeric: tabular-nums; }
+.steps h3 { margin: 0 0 4px; }
+.dock { display: none; }
+@media (max-width: 1023px) {
+  .dock { display: grid; grid-template-columns: repeat(3, 1fr); position: fixed; z-index: 60; left: 0; right: 0; bottom: 0; padding-bottom: env(safe-area-inset-bottom);
+    background: var(--p-bg); border-top: 1px solid var(--line); }
+  .dock a { position: relative; min-height: 56px; display: grid; place-items: center; font-weight: 500; font-size: 15px; color: var(--p-muted); text-decoration: none; transition: color .2s; -webkit-tap-highlight-color: transparent; }
+  .dock a::before { content: ""; position: absolute; top: -1px; left: 30%; right: 30%; height: 2px; background: var(--p-ink); scale: 0 1; transition: scale .25s cubic-bezier(.2,.8,.2,1); }
+  .dock a[aria-current] { color: var(--p-ink); }
+  .dock a[aria-current]::before { scale: 1 1; }
+  body { padding-bottom: calc(57px + env(safe-area-inset-bottom)); }
+  .nav__actions .btn { margin-left: auto; }
+}
+.dl-grid { align-items: start; }
+.dl-grid .steps { margin-top: var(--s-6); }
+.steps p, .dl-actions p { color: var(--p-inv-ink); opacity: 1; margin: 0; }
+.steps h3 { font-size: var(--t-body); font-weight: 600; }
+.dl-actions { display: grid; gap: var(--s-4); justify-items: start; margin-top: var(--s-7); }
+.dl-actions .link { color: inherit; }
+.win { margin: 0; border-radius: 12px; overflow: hidden; background: #0b0d12; box-shadow: 0 40px 80px -40px rgb(0 0 0 / .7); border: 1px solid rgb(255 255 255 / .12); }
+.win__bar { display: flex; align-items: center; gap: 18px; height: 34px; padding: 0 0 0 14px; font-size: 12px; color: #c9d1d9; background: #15181f; }
+.win__bar > span { margin-right: auto; }
+.win__bar i { width: 12px; height: 1px; background: currentColor; opacity: .7; margin-right: 6px; }
+.win__bar i:nth-of-type(2) { height: 10px; background: none; border: 1px solid currentColor; }
+.win__bar i:nth-of-type(3) { height: 12px; background: linear-gradient(45deg, transparent 46%, currentColor 46% 54%, transparent 54%), linear-gradient(-45deg, transparent 46%, currentColor 46% 54%, transparent 54%); margin-right: 14px; }
+.win img { display: block; width: 100%; height: auto; }
+.zoomable { cursor: zoom-in; pointer-events: auto; }
+.zoom { border: 0; padding: 0; background: none; max-width: none; max-height: none; width: 100vw; height: 100dvh; display: none; place-items: center; }
+.zoom[open] { display: grid; animation: zoom-in .22s cubic-bezier(.2,.8,.2,1); }
+.zoom::backdrop { background: rgb(4 20 24 / .86); backdrop-filter: blur(6px); }
+.zoom img { max-width: min(94vw, 1800px); max-height: 88dvh; width: auto; height: auto; border-radius: 12px; box-shadow: 0 30px 80px rgb(0 0 0 / .5); cursor: zoom-out; }
+.zoom__close { position: fixed; top: 16px; right: 16px; width: 52px; height: 52px; border-radius: 50%; border: 1px solid rgb(255 255 255 / .25); background: rgb(255 255 255 / .12); color: #fff; display: grid; place-items: center; cursor: pointer; }
+.zoom__close:hover { background: rgb(255 255 255 / .22); }
+@keyframes zoom-in { from { opacity: 0; scale: .97; } }
+@media (prefers-reduced-motion: reduce) { .zoom[open] { animation: none; } }
+@media (max-width: 379px) { .nav-long { display: none; } }
+.zoomable:focus-visible { outline: none; }
+:is(.shot, .ly-piece, .panel, .win):has(.zoomable:focus-visible) { outline: 3px solid var(--p-ink); outline-offset: 4px; }
+.ground-inverse .win:has(.zoomable:focus-visible) { outline-color: var(--p-inv-ink); }
+.card p { color: var(--p-ink); }
+.close__word { line-height: 1.02; padding-top: .04em; }
+.hero--triptych .hero__cta .btn { height: var(--btn-h); padding-inline: var(--s-5); font-size: var(--t-body); }
+.dl-meta { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5); color: var(--p-inv-muted); font-size: 15px; }
+</style>
+<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+<script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
+</head>
+<body>
+<!-- deal: kind software · hero triptych · palette teal-on-paper · type outfit · radius soft · ground sand · nav-mega · footer-columns · close-word · rhythm surface-pairs · buttons tonal · mark: the client's logo · moments counter-rolls, liquid-type -->
+<header class="nav">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">Skip to content</a>
+    <a class="nav__logo" href="#top" aria-label="SMAT Church home"><svg class="logo-svg" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v5M9.5 4.5h5" stroke-linecap="round"/><path d="M4 21V11l8-4 8 4v10" stroke-linejoin="round"/><path d="M10 21v-4a2 2 0 0 1 4 0v4"/></svg><span>SM<span class="lam">A</span>T Church</span></a>
+    <nav class="nav__links" aria-label="Main">
+      <div class="nav__item">
+        <a class="nav__link" href="#features">Features <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+        <div class="nav__menu">
+          <div class="wrap grid">
+            <div class="menu-col span-3">
+              <p class="t-label">On the screen</p>
+              <a href="#features">Scripture<span>Type a verse, see it in Preview</span></a>
+              <a href="#features">Hymnal<span>68 hymns ready to show</span></a>
+              <a href="#service">Songs and slides<span>Lyrics, PDFs, videos, countdowns</span></a>
+            </div>
+            <div class="menu-col span-3">
+              <p class="t-label">For the team</p>
+              <a href="#features">Phone remote<span>Next slide from the front row</span></a>
+              <a href="#features">Stage screen<span>Current and next slide for the band</span></a>
+            </div>
+            <a class="menu-card span-3 start-10" href="#offline">
+              <div class="panel panel--screen"><img src="img/app/projector-verse.jpg" alt="Philippians 4:13 shown on the projector in the Scripture style"></div>
+              <span class="t-card">Runs with no internet</span>
+              <span class="t-small muted">The Bible and hymns are on the laptop</span>
+            </a>
+          </div>
+        </div>
+      </div>
+      <div class="nav__item"><a class="nav__link" href="#download">Install</a></div>
+      <div class="nav__item"><a class="nav__link" href="#questions">Questions</a></div>
+    </nav>
+    <div class="nav__actions">
+      <a class="nav__link" href="app/">Open in browser</a>
+      <a class="btn btn--primary" href="#download">Download<span class="nav-long"> for Windows</span></a>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero hero--triptych" data-enter aria-labelledby="hero-h">
+    <div class="wrap"><div class="hero-text grid hero__grid">
+      <div class="span-3">
+        <h1 id="hero-h">Presentation software for churches</h1>
+        <p class="hero__lead">Songs, scripture and notices on the projector from one laptop, with 68 hymns and the KJV Bible built in.</p>
+      </div>
+      <div class="ly-collage span-6 start-4" role="img" aria-label="SMAT Church on a laptop running a service, the projector showing Amazing Grace, and the phone remote">
+        <div class="ly-collage__set is-on">
+          <div class="ly-piece" style="left: 4%; top: 6%; width: 88%; height: auto; aspect-ratio: 5 / 3"><img src="img/app/presenter.jpg" alt=""></div>
+          <div class="ly-piece" style="left: 36%; top: 47%; width: 60%; height: auto; aspect-ratio: 16 / 9"><img src="img/app/projector-song.jpg" alt=""></div>
+          <div class="ly-piece pc-tag" style="left: 6%; top: 82%"><i></i>Live · Verse 1</div>
+        </div>
+        <div class="ly-collage__set" aria-hidden="true">
+          <div class="ly-piece" style="left: 4%; top: 8%; width: 70%; height: auto; aspect-ratio: 16 / 9"><img src="img/app/projector-verse.jpg" alt=""></div>
+          <div class="ly-piece pc-phone" style="left: 66%; top: 24%; width: 26%; height: auto; aspect-ratio: 780 / 1688"><img src="img/app/remote.jpg" alt=""></div>
+          <div class="ly-piece pc-tag" style="left: 6%; top: 52%">Philippians 4:13, found as you type</div>
+        </div>
+        <div class="ly-collage__set" aria-hidden="true">
+          <div class="ly-piece" style="left: 4%; top: 8%; width: 74%; height: auto; aspect-ratio: 16 / 9"><img src="img/app/stage.jpg" alt=""></div>
+          <div class="ly-piece pc-hymns" style="left: 44%; top: 50%; width: 50%"><b>Hymnal · 68 hymns</b><div class="ln"><span>Rock of Ages</span><em>Toplady</em></div><div class="ln"><span>It Is Well with My Soul</span><em>Spafford</em></div><div class="ln"><span>Crown Him with Many Crowns</span><em>Bridges</em></div><div class="ln"><span>Be Thou My Vision</span><em>Byrne</em></div></div>
+        </div>
+      </div>
+      <div class="span-3 start-10 hero__cta"><a class="btn btn--primary" href="#download">Download for Windows</a></div>
+    </div></div>
+  </section>
+
+  <section class="section" id="service" aria-labelledby="service-h" style="--h: 1">
+    <div class="wrap">
+      <div class="grid">
+        <h2 class="span-5" id="service-h">One window runs the whole service</h2>
+        <p class="span-6 start-7 muted">The library on the left, the order of service beside it, the slides in the middle and what the room sees on the right. Click a slide or press the arrow keys to move on.</p>
+      </div>
+      <div class="shot shot--app"><img src="img/app/presenter.jpg" alt="The SMAT Church presenter: song library, Sunday service order, Amazing Grace slides and the live projector view with a message panel" loading="lazy"></div>
+    </div>
+  </section>
+
+  <section class="section g2 ground-surface" id="features" aria-labelledby="features-h">
+    <div class="wrap">
+      <div class="group">
+        <div class="section-head">
+          <h2 id="features-h">Built for the Sunday booth. <span class="muted">Four jobs it does in a few clicks.</span></h2>
+        </div>
+        <div class="grid">
+          <article class="card card--row card--open span-6">
+            <h3>Bible search</h3>
+            <p>Type “phil 4 13” and the verse is in Preview, styled and ready. Press Enter to keep it in the service.</p>
+            <div class="panel panel--screen"><img src="img/app/projector-verse.jpg" alt="Philippians 4:13 KJV on a light paper background" loading="lazy"></div>
+          </article>
+          <article class="card card--row card--open span-6">
+            <h3>Phone remote</h3>
+            <p>Open the remote on any phone on the church Wi-Fi, enter the PIN and tap Next.</p>
+            <div class="panel panel--phone"><img src="img/app/remote.jpg" alt="The phone remote showing Amazing Grace with Back and Next buttons" loading="lazy"></div>
+          </article>
+        </div>
+      </div>
+      <div class="grid">
+        <article class="card card--row card--open span-6">
+          <h3>Stage screen</h3>
+          <p>The current line, the next slide and a clock, on a second screen only the team sees.</p>
+          <div class="panel panel--screen"><img src="img/app/stage.jpg" alt="The stage display with the current verse, the next slide and the time" loading="lazy"></div>
+        </article>
+        <article class="card card--row card--open span-6">
+          <h3>Hymnal</h3>
+          <p>Search the hymnal by title, author or a line you remember. Choruses repeat after each verse.</p>
+          <div class="panel"><div class="hymn-list" role="img" aria-label="Part of the built-in hymnal list"><span>Amazing Grace<em>John Newton</em></span><span>A Mighty Fortress Is Our God<em>Martin Luther</em></span><span>Holy, Holy, Holy<em>Reginald Heber</em></span><span>Nothing but the Blood<em>Robert Lowry</em></span><span>When I Survey the Wondrous Cross<em>Isaac Watts</em></span><span>What a Friend We Have in Jesus<em>Joseph Scriven</em></span><span>Blessed Assurance<em>Fanny Crosby</em></span></div></div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="offline" aria-labelledby="offline-h" style="--h: 1">
+    <div class="wrap">
+      <div data-moment="liquid-type">
+        <h2 class="offline__type mo-lt__type" id="offline-h">Works with the internet off</h2>
+      </div>
+      <p class="t-lead" style="margin-top: var(--s-7); max-width: 46ch">Songs, the Bible and your styles live on the laptop. If the church Wi-Fi drops mid-sermon, the projector keeps going.</p>
+      <div class="grid stats" style="margin-top: var(--s-7)" data-moment="counter-rolls">
+          <div class="stat span-3"><p class="t-stat">68</p><p class="t-small muted">public-domain hymns ready to show</p></div>
+          <div class="stat span-3"><p class="t-stat">66</p><p class="t-small muted">books of the KJV Bible on the laptop</p></div>
+          <div class="stat span-3"><p class="t-stat">4</p><p class="t-small muted">screens: projector, stage, lower third and phone</p></div>
+          <div class="stat span-3"><p class="t-stat">5</p><p class="t-small muted">slide styles to start from, or save your own</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section ground-inverse" id="download" aria-labelledby="download-h" style="--h: 1">
+    <div class="wrap">
+      <div class="grid dl-grid">
+        <div class="span-6">
+          <h2 id="download-h">Install it on Windows</h2>
+          <ol class="steps">
+            <li><div><h3>Download the installer</h3><p>One file, SMAT-Church-Setup.exe, about 125 MB. Windows 10 and 11, 64-bit.</p></div></li>
+            <li><div><h3>Run the installer</h3><p>If Windows says it protected your PC, choose More info, then Run anyway. Allow private networks when asked, so phones can connect.</p></div></li>
+            <li><div><h3>Open SMAT Church from the Start menu</h3><p>Plug in the projector and choose Outputs, then Projector.</p></div></li>
+          </ol>
+          <div class="dl-actions">
+            <a class="btn btn--primary" href="https://github.com/jeremiahluis4life-ctrl/smart-church/releases/latest/download/SMAT-Church-Setup.exe">Download for Windows</a>
+            <p>On a Mac or Chromebook, <a class="link" href="app/">open it in your browser</a>.</p>
+          </div>
+        </div>
+        <figure class="span-6 start-7 win">
+          <div class="win__bar" aria-hidden="true"><span>SM<span class="lam">A</span>T Church</span><i></i><i></i><i></i></div>
+          <img src="img/app/presenter-bible.jpg" alt="SMAT Church open on Windows: the Bible tab, the service order and Philippians 4:13 live on the projector" width="3200" height="1920">
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="questions" aria-labelledby="questions-h" style="--h: 1">
+    <div class="wrap">
+      <div class="grid">
+        <h2 class="span-5" id="questions-h">Questions churches ask</h2>
+        <div class="faq span-6 start-7">
+          <div class="faq__item"><h3>Is there a Mac or iPhone app?</h3><p>Not yet. On a Mac, use the browser version. With the Windows app, any phone on the same Wi-Fi, iPhone included, works as the remote.</p></div>
+          <div class="faq__item"><h3>Can I show modern worship songs?</h3><p>Yes. Paste or import the lyrics under your church’s CCLI licence; only public-domain hymns come built in.</p></div>
+          <div class="faq__item"><h3>Where is our service saved?</h3><p>On the laptop. Nothing is uploaded, and Settings has a backup file you can copy to a USB stick.</p></div>
+          <div class="faq__item"><h3>Can I use other Bible translations?</h3><p>The KJV is built in. Add a free API.Bible key in Settings for more, or import a Bible file your church has a licence for.</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer closing" id="contact" aria-labelledby="close-h">
+  <div class="wrap">
+    <div class="closing__cta close--word">
+      <div class="section-head--split">
+        <div><h2 id="close-h">Download SM<span class="lam">A</span>T Church for Windows</h2><p class="t-lead">Set it up before Sunday in about a minute.</p></div>
+        <a class="btn btn--primary" href="#download">Download for Windows<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+      </div>
+      <p class="close__word" aria-hidden="true">SM<span class="lam">A</span>T</p>
+    </div>
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 stack-4">
+          <a class="nav__logo" href="#top" aria-label="SMAT Church home"><svg class="logo-svg" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v5M9.5 4.5h5" stroke-linecap="round"/><path d="M4 21V11l8-4 8 4v10" stroke-linejoin="round"/><path d="M10 21v-4a2 2 0 0 1 4 0v4"/></svg><span>SM<span class="lam">A</span>T Church</span></a>
+          <p class="footer__lede">Presentation software for churches.</p>
+        </div>
+        <div class="span-2 start-7 footer__col"><h3>Product</h3><ul><li><a href="#features">Features</a></li><li><a href="#offline">Offline</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Get it</h3><ul><li><a href="#download">Windows</a></li><li><a href="app/">Browser</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Help</h3><ul><li><a href="#questions">Questions</a></li><li><a href="https://github.com/jeremiahluis4life-ctrl/smart-church">Source code</a></li></ul></div>
+      </div>
+      <div class="footer__legal">
+        <span>&copy; 2026 SM<span class="lam">A</span>T Church</span>
+      </div>
+    </div>
+  </div>
+</footer>
+<nav class="dock" aria-label="Sections">
+  <a href="#features">Features</a><a href="#download">Install</a><a href="#questions">Questions</a>
+</nav>
+<script>
+// the bottom bar marks the section on screen
+const dockLinks = [...document.querySelectorAll('.dock a')]
+const dockIO = new IntersectionObserver(es => es.forEach(e => e.isIntersecting && dockLinks.forEach(a => a.toggleAttribute('aria-current', a.hash === '#' + e.target.id))), { rootMargin: '-45% 0px -50% 0px' })
+document.querySelectorAll('main > section[id]').forEach(s => dockIO.observe(s))
+</script>
+<dialog class="zoom" aria-label="Screenshot">
+  <img alt="">
+  <button class="zoom__close" type="button" aria-label="Close"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+</dialog>
+<script>
+// any app screenshot opens full size; click anywhere or Esc closes
+const zoom = document.querySelector('.zoom'), zoomImg = zoom.querySelector('img')
+document.querySelectorAll('img[src*="img/app/"]').forEach(img => {
+  const open = () => { zoomImg.src = img.currentSrc || img.src; zoomImg.alt = img.alt; zoom.showModal() }
+  img.classList.add('zoomable'); img.tabIndex = 0; img.setAttribute('role', 'button')
+  img.setAttribute('aria-label', (img.alt || 'App screenshot') + ' (open larger)')
+  img.addEventListener('click', open)
+  img.addEventListener('keydown', e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), open()))
+})
+zoom.addEventListener('click', () => zoom.close())
+</script>
+<script type="module" src="assets/system.js"></script>
+<script type="module" src="assets/motion/motion.js"></script>
+<script type="module" src="assets/layout/layout.js"></script>
+</body>
+</html>

@@ -102,3 +102,21 @@ assert.equal(describeTheme({ size: 's', color: '#1d1a14', position: 'lower', fon
 assert.match(youtubeEmbed('https://www.youtube.com/live/abcDEF12345?si=x'), /embed\/abcDEF12345/)
 assert.match(youtubeEmbed('https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv'), /live_stream\?channel=UCabcdefghijklmnopqrstuv/)
 console.log('ok')
+
+// Hymnal: every hymn parses into slides, and a chorus repeats after each verse.
+{
+  const { hymns } = await import('./src/hymns.ts')
+  assert.ok(hymns.length >= 60, `hymnal has ${hymns.length} hymns`)
+  assert.equal(new Set(hymns.map(h => h.title)).size, hymns.length, 'hymn titles are unique')
+  for (const h of hymns) {
+    assert.ok(h.title && h.author, `title and author: ${h.title}`)
+    const slides = lyricsToSlides(h.lyrics, { arrangement: h.arrangement })
+    assert.ok(slides.length >= 1, `slides for ${h.title}`)
+    assert.ok(!/^C:/m.test(h.lyrics), `chorus marker parsed in ${h.title}`)
+  }
+  const nb = hymns.find(h => h.title === 'Nothing but the Blood')
+  assert.equal(nb.arrangement, 'V1 C V2 C V3 C V4 C')
+  assert.equal(lyricsToSlides(nb.lyrics, { arrangement: nb.arrangement }).length, 8)
+  for (const s of seedSongs) assert.ok(!hymns.some(h => h.title === s.title), `no duplicate of seed song ${s.title}`)
+}
+console.log('hymnal ok')
