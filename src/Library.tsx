@@ -194,7 +194,8 @@ function Bible({ showScripture, notify }: { showScripture: ShowScripture; notify
       </div>
       {result === 'loading' && <div className="passage passage--loading" aria-busy="true"><span /><span /><span /></div>}
       {passageReady && (
-        <div className="passage">
+        <div className="passage passage--keep" role="button" tabIndex={0} title="Click to keep it in the service (or press Enter)" aria-label={`Keep ${passageReady.title} in the service`}
+          onClick={() => add()} onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), add())}>
           <div className="passage__head">
             <strong>{passageReady.title} <span className="muted">{tr.code} · {passageReady.slides.length} slide{passageReady.slides.length === 1 ? '' : 's'}</span></strong>
           </div>

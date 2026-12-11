@@ -182,7 +182,7 @@ export function useToast() {
   const notify = useMemo(() => (msg: string, action?: Toast['action']) => {
     setToast({ msg, action })
     clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => setToast(null), action ? 5000 : 2600)
+    timer.current = window.setTimeout(() => setToast(null), action ? 8000 : 2600)
   }, [])
   const view = (
     <div className={`toast ${toast ? 'is-in' : ''}`} role="status" aria-live="polite">

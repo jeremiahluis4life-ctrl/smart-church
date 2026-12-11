@@ -269,7 +269,8 @@ export default function App() {
         </>
       )}>
         {!selected ? (
-          <Empty title="Build your service" body="Pick songs, scripture, media or backgrounds from the Library. They line up in the Service in order." />
+          <Empty title="Build your service" body="Pick songs, scripture, media or backgrounds from the Library. They line up in the Service in order."
+            action={<button className="btn btn--primary btn--sm narrow-only" onClick={() => setPane('library')}>Open the Library</button>} />
         ) : (editing === 'song' || editing === 'newSong') && editingSong ? (
           <SongEditor song={editingSong} onDone={song => {
             if (!song && editing === 'newSong') {
@@ -345,13 +346,13 @@ export default function App() {
           </div>
         )}
         <div className="transport">
-          <button className="btn btn--ghost btn--icon" onClick={() => move(-1)} aria-label="Previous slide"><Icon name="arrowLeft" size={20} /></button>
+          <button className="btn btn--ghost btn--icon" onClick={() => move(-1)} disabled={!!liveAt && !step(service, liveAt, -1)} aria-label="Previous slide"><Icon name="arrowLeft" size={20} /></button>
           <div className="segmented" role="group" aria-label="Screen override">
             {(['black', 'clear', 'logo'] as const).map(m => (
               <button key={m} className={mode === m ? 'is-on' : ''} aria-pressed={mode === m} onClick={() => toggle(m)}>{m[0].toUpperCase() + m.slice(1)}</button>
             ))}
           </div>
-          <button className="btn btn--primary btn--icon" onClick={() => move(1)} aria-label="Next slide"><Icon name="arrowRight" size={20} /></button>
+          <button className="btn btn--primary btn--icon" onClick={() => move(1)} disabled={!!liveAt && !nextPos} aria-label="Next slide"><Icon name="arrowRight" size={20} /></button>
         </div>
 
         {settings.previewFirst ? (
@@ -443,8 +444,8 @@ function Panel({ className, title, sub, aside, resize, children }: { className: 
   )
 }
 
-const Empty = ({ title, body }: { title: string; body: string }) => (
-  <div className="empty"><strong>{title}</strong><p>{body}</p></div>
+const Empty = ({ title, body, action }: { title: string; body: string; action?: ReactNode }) => (
+  <div className="empty"><strong>{title}</strong><p>{body}</p>{action}</div>
 )
 
 // ---------------- Service ----------------

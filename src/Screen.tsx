@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type CSSProperties } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react'
 import { isScriptureLabel, youtubeEmbed, type Background, type LogoPosition, type Slide, type Theme, type Transition } from './data'
 import { mmss, useCamera, useMediaUrl, useNow, type Live, type Mode } from './store'
 
@@ -32,12 +32,13 @@ export function Screen({ slide, theme, bg, mode = 'normal', alert, alertStyle = 
   const logoUrl = useMediaUrl(mode === 'logo' ? logoId : undefined)
   const textKey = slide?.kind === 'text' || slide?.kind === 'media' ? slide.text ?? slide.kind : slide?.kind
 
+  const textRef = useFitText(textKey, theme)
   return (
     <div className={`screen tr-${transition} ${small ? 'screen--small' : ''}`} style={{ color: theme.color }}>
       {mode !== 'black' && <BgLayer bg={bg ?? theme.bg} dim={theme.dim} blur={theme.blur} small={small} />}
       {mode !== 'black' && !fullLogo && slide && <SlideMedia slide={slide} small={small} video={video} videoControls={videoControls} />}
 
-      <div key={textKey} className={`screen__text pos-${theme.position} font-${theme.font} size-${theme.size} ${theme.shadow ? 'has-shadow' : ''} ${theme.outline ? 'has-outline' : ''} ${theme.textSize ? 'has-fs' : ''} ${hideText ? 'is-hidden' : ''}`}
+      <div key={textKey} ref={textRef} className={`screen__text pos-${theme.position} font-${theme.font} size-${theme.size} ${theme.shadow ? 'has-shadow' : ''} ${theme.outline ? 'has-outline' : ''} ${theme.textSize ? 'has-fs' : ''} ${hideText ? 'is-hidden' : ''}`}
         style={{ textAlign: theme.align, alignItems: theme.align === 'left' ? 'flex-start' : 'center', ...(theme.textSize ? { '--fs': `${theme.textSize}cqw` } : {}) } as CSSProperties}>
         {slide?.kind === 'media' && slide.text && <p>{slide.text}</p>}
         {slide?.kind === 'text' && (
@@ -163,3 +164,25 @@ export const Mark = () => (
     <path d="M10 21v-4a2 2 0 0 1 4 0v4" fill="none" stroke="currentColor" strokeWidth="2" />
   </svg>
 )
+
+/** Shrinks slide text (down to 40%) until every line fits the screen, so a long verse is never cut off. */
+function useFitText(key: unknown, theme: Theme) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const fit = () => {
+      const kids = [...el.children] as HTMLElement[]
+      const gap = parseFloat(getComputedStyle(el).rowGap) || 0
+      const over = () => kids.reduce((h, c) => h + c.offsetHeight, 0) + gap * (kids.length - 1) > el.clientHeight
+      let f = 1
+      el.style.setProperty('--fit', '1')
+      while (over() && f > 0.4) { f -= 0.05; el.style.setProperty('--fit', String(f)) }
+    }
+    fit()
+    const ro = new ResizeObserver(fit)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [key, theme])
+  return ref
+}
