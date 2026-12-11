@@ -951,3 +951,5 @@ video.bg__fit { background: #000; }
 
 .style-ed__foot { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
 .style-ed__foot .style-ed__hint { margin-right: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.media-empty { display: grid; gap: 10px; justify-items: start; }

@@ -165,12 +165,14 @@ export const Mark = () => (
   </svg>
 )
 
-/** Shrinks slide text (down to 40%) until every line fits the screen, so a long verse is never cut off. */
+/** Shrinks slide text (down to 40%) until every line fits the screen, so a long verse is never cut off. A size picked on the slider is the user's call and is left alone. */
 function useFitText(key: unknown, theme: Theme) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
+    el.style.setProperty('--fit', '1')
+    if (theme.textSize) return
     const fit = () => {
       const kids = [...el.children] as HTMLElement[]
       const gap = parseFloat(getComputedStyle(el).rowGap) || 0

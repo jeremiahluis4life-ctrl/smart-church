@@ -38,7 +38,7 @@ export function Library({ songs, setSongs, mediaList, setMediaList, addItem, sho
       </div>
       {tab === 'songs' && <Songs songs={songs} setSongs={setSongs} addItem={addItem} notify={notify} settings={settings} onEditNew={onEditNew} />}
       {tab === 'bible' && <Bible showScripture={showScripture} notify={notify} />}
-      {tab === 'media' && <Media mediaList={mediaList} setMediaList={setMediaList} addItem={addItem} notify={notify} onApplyBg={onApplyBg} />}
+      {tab === 'media' && <Media mediaList={mediaList} setMediaList={setMediaList} addItem={addItem} notify={notify} onApplyBg={onApplyBg} onBrowseOnline={() => setTab('backgrounds')} />}
       {tab === 'backgrounds' && <Backgrounds mediaList={mediaList} setMediaList={setMediaList} onApplyBg={onApplyBg} notify={notify} />}
       {tab === 'timers' && <Timers addItem={addItem} notify={notify} />}
       {tab === 'more' && <More addItem={addItem} notify={notify} />}
@@ -369,8 +369,8 @@ async function importPdf(file: File, onPage: (i: number, n: number) => void) {
   return ids
 }
 
-function Media({ mediaList, setMediaList, addItem, notify, onApplyBg }: {
-  mediaList: MediaInfo[]; setMediaList: (f: (m: MediaInfo[]) => MediaInfo[]) => void; addItem: AddItem; notify: (m: string, a?: Toast['action']) => void; onApplyBg: (bg: Background) => void
+function Media({ mediaList, setMediaList, addItem, notify, onApplyBg, onBrowseOnline }: {
+  mediaList: MediaInfo[]; setMediaList: (f: (m: MediaInfo[]) => MediaInfo[]) => void; addItem: AddItem; notify: (m: string, a?: Toast['action']) => void; onApplyBg: (bg: Background) => void; onBrowseOnline: () => void
 }) {
   const file = useRef<HTMLInputElement>(null)
   const [drag, setDrag] = useState(false)
@@ -539,7 +539,10 @@ function Media({ mediaList, setMediaList, addItem, notify, onApplyBg }: {
       ) : !all.length ? (
         <p className="muted pad">Images, videos and audio you add appear here. Backgrounds you download online appear too.</p>
       ) : !shown.length ? (
-        <p className="muted pad">{folder ? 'This folder is empty. Drag files onto its name, or use the folder button on a file.' : 'Nothing here yet.'}</p>
+        <div className="pad media-empty">
+          <p className="muted">{folder ? 'This folder is empty. Drag files onto its name, or use the folder button on a file.' : view === 'online' ? 'Backgrounds you pick from the online library show up here.' : 'Nothing here yet.'}</p>
+          {!folder && view === 'online' && <button className="btn btn--ghost btn--sm" onClick={onBrowseOnline}>Browse online backgrounds</button>}
+        </div>
       ) : folder || view !== 'all' ? (
         <ul className="mgrid">{shown.map(tile)}</ul>
       ) : (
