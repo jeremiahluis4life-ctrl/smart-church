@@ -1036,3 +1036,4 @@ video.bg__fit { background: #000; }
 /* The Backgrounds type switch pins under the Library tabs. */
 .bgs > .segmented:first-child { position: sticky; top: 84px; z-index: 4; } /* below the tabs plus their 10px backing plate */
 .bgs > .segmented:first-child { background: linear-gradient(rgb(0 0 0 / .25), rgb(0 0 0 / .25)), linear-gradient(var(--panel), var(--panel)), var(--bg); box-shadow: 0 0 0 8px var(--panel), 0 0 0 8px var(--bg); } /* solid, so tiles scroll out of sight behind it */
+.p-library .panel__body { overflow-x: hidden; } /* nothing in the Library scrolls sideways; strips that do (title pickers) scroll on their own */
