@@ -104,3 +104,5 @@
 /* Slide thumbnails in the Slides panel show the background moving, as it will live. */
 .p-slides .screen .is-paused .ms-bg, .p-slides .screen .is-paused .ms-bg *,
 .p-slides .screen .motion.is-paused span, .p-slides .screen .motion.is-paused::before, .p-slides .screen .motion.is-paused::after { animation-play-state: running !important; }
+/* A scrolling strip inside a fixed-height panel was squashed to a sliver: rows there take their full content height. */
+.lightbox__editor, .more { grid-auto-rows: max-content; }
