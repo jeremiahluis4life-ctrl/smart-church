@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, useLayoutEffect } from 'react'
 import { createPortal } from 'react-dom'
+import type { TitleLayout, TitleLook, TitlePlace } from './data'
+import { AnimatedText, BG_FX, Background as MotionBg, TEXT_FX } from './motion'
 import { Icon } from './icons'
 import { useProgress } from './store'
 
@@ -23,6 +25,51 @@ export function Seg<T extends string | number>({ value, options, onChange, label
         )
       })}
     </div>
+  )
+}
+
+type Look = TitleLook & { layout: TitleLayout }
+/** Effect, background and layout for a title, shared by the Titles tab and the slide editor. Thumbnails animate on hover. */
+const PLACES = (['top', 'middle', 'bottom'] as const).flatMap(r => (['left', 'center', 'right'] as const).map(c => `${r}-${c}` as TitlePlace))
+const TEXT_COLORS = ['#ffffff', '#ffe08a', '#ffb37a', '#7dd3c8', '#9cc8ff', '#111111']
+
+export function TitleStyle({ value, onChange }: { value: Look; onChange: (v: Look) => void }) {
+  const strip = (label: string, items: { id: string; name: string }[], on: string | undefined, pick: (id: string) => void, thumb: (id: string) => ReactNode) => (
+    <>
+      <span className="label">{label}</span>
+      <div className="mpick" role="radiogroup" aria-label={label}>
+        {items.map(p => (
+          <button key={p.id} type="button" role="radio" aria-checked={p.id === on} className="mpick__btn" onClick={() => pick(p.id)}>
+            <span className="mpick__thumb">{thumb(p.id)}</span>
+            <span className="mpick__name">{p.name}</span>
+          </button>
+        ))}
+      </div>
+    </>
+  )
+  return (
+    <>
+      {strip('Effect', TEXT_FX, value.fx, fx => onChange({ ...value, fx }), id => <AnimatedText text="He is risen" fxId={id} size={13} loop />)}
+      {strip('Background', BG_FX, value.bgfx, bgfx => onChange({ ...value, bgfx }), id => <MotionBg bgId={id} />)}
+      <span className="label">Layout</span>
+      <Seg label="Layout" value={value.layout} onChange={layout => onChange({ ...value, layout })} options={[{ value: 'full', label: 'Full screen' }, { value: 'lower', label: 'Lower third' }]} />
+      {value.layout === 'full' && <>
+        <span className="label">Position</span>
+        <div className="tplace" role="radiogroup" aria-label="Position">
+          {PLACES.map(p => <button key={p} type="button" role="radio" aria-checked={(value.place ?? 'middle-center') === p} aria-label={p.replace('-', ' ')} onClick={() => onChange({ ...value, place: p })}><i /></button>)}
+        </div>
+      </>}
+      <span className="label">Text size</span>
+      <Seg label="Text size" value={value.scale ?? 1} onChange={scale => onChange({ ...value, scale })} options={[{ value: 0.7, label: 'Small' }, { value: 1, label: 'Medium' }, { value: 1.3, label: 'Large' }, { value: 1.6, label: 'Huge' }]} />
+      <span className="label">Text colour</span>
+      <div className="swatches">
+        {TEXT_COLORS.map(c => <button key={c} type="button" className={`swatch ${(value.color ?? '#ffffff') === c ? 'is-on' : ''}`} style={{ background: c }} onClick={() => onChange({ ...value, color: c })} aria-label={`Text colour ${c}`} />)}
+        <label className={`swatch swatch--custom ${TEXT_COLORS.includes(value.color ?? '#ffffff') ? '' : 'is-on'}`} style={TEXT_COLORS.includes(value.color ?? '#ffffff') ? undefined : { background: value.color }} title="Pick any colour">
+          <input type="color" value={value.color ?? '#ffffff'} onChange={e => onChange({ ...value, color: e.target.value })} aria-label="Custom text colour" />
+        </label>
+      </div>
+      <div className="inline-form"><Toggle label="Repeat the effect" checked={!!value.loop} onChange={loop => onChange({ ...value, loop })} /><span className="muted">Repeat the effect</span></div>
+    </>
   )
 }
 

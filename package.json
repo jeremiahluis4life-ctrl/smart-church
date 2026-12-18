@@ -1,7 +1,7 @@
 {
   "name": "smart-church",
   "private": true,
-  "version": "1.0.4",
+  "version": "1.0.5",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -58,6 +58,16 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "shortcutName": "SMAT Church"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "jeremiahluis4life-ctrl",
+        "repo": "smart-church"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

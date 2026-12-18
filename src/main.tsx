@@ -7,6 +7,11 @@ import './index.css'
 import App from './App.tsx'
 import { Lower, Output, Remote, Stage } from './views'
 
+// A hidden window (see .doc-hidden in the CSS) pauses its animations.
+const syncHidden = () => document.documentElement.classList.toggle('doc-hidden', document.hidden)
+document.addEventListener('visibilitychange', syncHidden)
+syncHidden()
+
 const view = new URLSearchParams(location.search).get('view')
 const views = { output: [Output, 'Projector'], stage: [Stage, 'Stage'], lower: [Lower, 'Lower third'], remote: [Remote, 'Remote'] } as const
 const [View, name] = views[view as keyof typeof views] ?? [App, '']

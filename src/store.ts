@@ -163,6 +163,8 @@ export type Live = {
   logoPosition?: LogoPosition
   logoSize?: number
   videoControls?: boolean
+  /** Titles and backgrounds stay still, so the output and stage windows follow the presenter's setting. */
+  reduceMotion?: boolean
   churchName: string
   items: { id: string; title: string }[]
   /** When this presenter last changed anything. With two presenter windows open, screens follow the newest change and ignore the other's 4-second resends. */
@@ -201,6 +203,7 @@ export function useLive(): Live | null {
       return null
     }
   })
+  useEffect(() => { document.documentElement.dataset.motion = live?.reduceMotion ? 'reduced' : '' }, [live?.reduceMotion])
   useEffect(() => {
     const take = (next: Live) => setLive(prev => ((next.changedAt ?? 0) < (prev?.changedAt ?? 0) ? prev : next))
     const on = (e: MessageEvent<Live>) => take(e.data)

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { gradients, lyricsToSlides, motions, uid, type Background, type ServiceItem, type Slide, type Song, type Theme } from './data'
-import { Motion, Screen } from './Screen'
+import { BgLayer, Motion, Screen } from './Screen'
+import { BG_FX } from './motion'
 import type { MediaInfo } from './store'
 import { Dropdown, Seg } from './ui'
 
@@ -143,6 +144,7 @@ export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList
             )}
             <div className="tiles tiles--small">
               {motions.map(m => <button key={m.id} className={`tile ${isBg({ type: 'motion', id: m.id }) ? 'is-on' : ''}`} onClick={() => pickBg({ type: 'motion', id: m.id })} aria-label={m.name} title={m.name}><Motion id={m.id} paused /></button>)}
+              {BG_FX.map(b => <button key={b.id} className={`tile ${isBg({ type: 'fx', id: b.id }) ? 'is-on' : ''}`} onClick={() => pickBg({ type: 'fx', id: b.id })} aria-label={b.name} title={b.name}><BgLayer bg={{ type: 'fx', id: b.id }} small /></button>)}
               {gradients.map(g => <button key={g} className={`tile ${isBg({ type: 'css', value: g }) ? 'is-on' : ''}`} style={{ background: g }} onClick={() => pickBg({ type: 'css', value: g })} aria-label="Colour background" />)}
               {images.map(m => <button key={m.id} className={`tile ${isBg({ type: 'media', mediaId: m.id, mediaType: m.type }) ? 'is-on' : ''}`} onClick={() => pickBg({ type: 'media', mediaId: m.id, mediaType: m.type })} title={m.name} aria-label={m.name}><MediaThumb m={m} /></button>)}
             </div>

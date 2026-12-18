@@ -3,6 +3,7 @@ import { app, BrowserWindow, shell } from 'electron'
 import { fileURLToPath } from 'node:url'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import updater from 'electron-updater'
 
 const PORT = (process.env.PORT ||= '5174')
 const home = `http://localhost:${PORT}/`
@@ -29,5 +30,11 @@ else {
     try { writeFileSync(pinFile, PIN) } catch {}
     await ready // if the port is taken, the window opens whatever is serving it (usually SMΛT Church started with npm start)
     open()
+    // Updates: download new releases from GitHub in the background and install them the next time the app closes.
+    if (app.isPackaged) {
+      const check = () => updater.autoUpdater.checkForUpdatesAndNotify().catch(() => {}) // offline or GitHub down: try again later
+      check()
+      setInterval(check, 4 * 60 * 60 * 1000)
+    }
   })
 }

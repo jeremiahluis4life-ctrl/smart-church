@@ -69,9 +69,9 @@ code { font-size: 12px; padding: 6px 8px; border-radius: 6px; background: var(--
 .app {
   height: 100%;
   display: grid;
-  grid-template-columns: 280px 230px minmax(0, 1fr) 380px;
+  grid-template-columns: 230px 280px minmax(0, 1fr) 380px;
   grid-template-rows: 52px minmax(0, 1fr);
-  grid-template-areas: 'top top top top' 'lib svc slides live';
+  grid-template-areas: 'top top top top' 'svc lib slides live';
   gap: 10px;
   padding: 0 10px 10px;
 }
@@ -319,6 +319,8 @@ kbd { min-width: 24px; height: 24px; padding: 0 7px; display: inline-grid; place
 .drop.is-over { transform: scale(1.02); }
 .bgs, .more { display: grid; gap: 10px; }
 .bgs h3, .more h3 { margin-top: 6px; }
+.bgs__bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.bgs__bar .muted { margin: 0; }
 .bgs h3 .muted, .more h3 .muted { font-weight: 400; font-size: 12px; }
 .tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .tiles--small { grid-template-columns: repeat(4, 1fr); }
@@ -517,13 +519,12 @@ iframe.screen__media { z-index: 1; }
 
 /* ---------- Responsive ---------- */
 @media (max-width: 1400px) {
-  .app { grid-template-columns: 270px minmax(0, 1fr) 360px; grid-template-rows: 52px minmax(0, 1.2fr) minmax(0, 1fr); grid-template-areas: 'top top top' 'lib slides live' 'svc slides live'; }
   .theme-ed { grid-template-columns: 1fr; }
   .theme-ed__preview { position: static; }
 }
 @media (max-width: 900px) {
   .narrow-only { display: inline-flex; }
-  .app { grid-template-columns: 1fr; grid-template-rows: 52px minmax(0, 1fr) auto; grid-template-areas: 'top' 'main' 'tabs'; padding-bottom: 0; }
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: 52px minmax(0, 1fr) auto; grid-template-areas: 'top' 'main' 'tabs'; padding-bottom: 0; }
   .panel { grid-area: main; display: none; }
   .app[data-pane='library'] .p-library, .app[data-pane='service'] .p-service, .app[data-pane='slides'] .p-slides, .app[data-pane='live'] .p-live { display: flex; }
   .tabbar { grid-area: tabs; display: flex; gap: 4px; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); }
@@ -552,7 +553,8 @@ iframe.screen__media { z-index: 1; }
 }
 
 /* Resizable panels */
-.app { grid-template-columns: var(--w-lib, 280px) var(--w-svc, 230px) minmax(0, 1fr) var(--w-live, 380px); }
+/* Four columns on every laptop: on a narrow screen the side panels give up width instead of stacking. */
+.app { grid-template-columns: min(var(--w-svc, 230px), 18vw) min(var(--w-lib, 280px), 21vw) minmax(0, 1fr) min(var(--w-live, 380px), 27vw); }
 .panel { position: relative; }
 .resizer { position: absolute; top: 14px; bottom: 14px; width: 14px; z-index: 6; cursor: col-resize; touch-action: none; display: grid; place-items: center; outline: none; }
 .resizer--right { right: -12px; }
@@ -644,10 +646,6 @@ body:has(.resizer.is-dragging) .app { transition: none; }
 .p-service .dropdown__menu { min-width: 280px; }
 .dropdown__btn .icon { opacity: 0.8; }
 
-@media (max-width: 1400px) {
-  .app { grid-template-columns: var(--w-lib, 270px) minmax(0, 1fr) var(--w-live, 360px); }
-  .p-service .resizer { display: none; }
-}
 @media (max-width: 900px) {
   .app { grid-template-columns: 1fr; }
   .resizer { display: none; }
@@ -953,3 +951,88 @@ video.bg__fit { background: #000; }
 .style-ed__foot .style-ed__hint { margin-right: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .media-empty { display: grid; gap: 10px; justify-items: start; }
+
+/* Library tabs stay put; an opaque panel-coloured plate hides content scrolling behind them */
+.libtabs { position: sticky; top: 0; z-index: 5; }
+.libtabs::before { content: ''; position: absolute; inset: -1px -13px -10px; z-index: -1; background: linear-gradient(var(--panel), var(--panel)), var(--bg); }
+.passage__head { top: 76px; }
+
+/* ---- Motion titles: one line of text over a moving background ---- */
+.panel { min-width: 0; }
+.autonext .btn--lg { height: 44px; flex: none; color: var(--text); background: var(--line-2); }
+.libtabs { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+/* Two rows of cells split by hairlines: 4 tabs over 3, no outer top or bottom border. */
+.libtabs button, .libtabs button:nth-child(n + 4) { grid-column: span 3; height: 36px; border-radius: 0; padding-inline: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 1px solid var(--line); }
+.libtabs button:nth-child(n + 5) { grid-column: span 4; border-top: 1px solid var(--line); }
+.libtabs button:nth-child(1), .libtabs button:nth-child(5) { border-left: 0; }
+.libtabs button.is-on { background: var(--panel-2); box-shadow: none; color: var(--text); }
+.lower__bar { overflow-wrap: anywhere; }
+@media (max-width: 900px) { .chip { height: 40px; } .more .segmented button, .more .btn { height: 40px; } }
+.screen__text { transition: opacity 0.35s var(--ease), filter 0.35s var(--ease), transform 0.35s var(--ease); }
+.screen__text.is-title { align-items: center; text-align: center; animation: none; }
+.screen__text.is-title.tp-plain { animation: var(--enter) var(--tr) var(--ease) both; }
+.screen__text.is-title:empty { display: none; }
+.is-title p { color: var(--tc, #fff); line-height: 1.1; letter-spacing: -0.01em; }
+.tp-calm p, .tp-welcome p { font-family: 'Literata Variable', Georgia, serif; font-weight: 500; }
+.tp-celebrate p, .tp-plain p { font-family: 'Onest Variable', system-ui, sans-serif; font-weight: 700; }
+.lay-full p { font-size: calc(8cqw * var(--ts, 1) * var(--fit, 1)); }
+.screen__text.is-title.lay-lower { inset: auto 5cqw 2.8cqw 5cqw; width: fit-content; max-width: 75cqw; max-height: 22cqw; align-items: flex-start; text-align: left; padding: 1.6cqw 2.4cqw; background: rgb(8 10 14 / 0.66); border-radius: 1cqw; border-left: 0.7cqw solid #fff; animation: fadeonly 0.3s var(--ease) both; }
+.lay-lower p { font-size: calc(4.6cqw * var(--ts, 1) * var(--fit, 1)); }
+.screen__text.tp-calm.lay-lower { border-left-color: #7dd3c8; }
+.screen__text.tp-welcome.lay-lower { border-left-color: #f0a35e; }
+.screen__text.tp-celebrate.lay-lower { border-left-color: #ffd36e; }
+.screen--title .bg { animation: fadeonly 0.4s var(--ease) both; }
+
+@keyframes t-blur { from { opacity: 0; filter: blur(1.4cqw); } }
+@keyframes t-rise { from { opacity: 0; transform: translateY(2.4cqw); } }
+@keyframes t-word { from { opacity: 0; transform: translateY(1.4cqw) scale(0.94); } }
+@keyframes t-fade { from { opacity: 0; } }
+.tp-calm p { animation: t-blur 600ms var(--ease) both; }
+.tp-welcome p { animation: t-rise 520ms var(--ease) both; }
+/* Chromium (seen in this build's preview) failed to paint a word that carried its own text-shadow in an animated inline-block, so the line is shadowed as a whole. */
+.tp-celebrate p { text-shadow: none; filter: drop-shadow(0 0.2cqw 0.8cqw rgb(0 0 0 / 0.45)); }
+.tp-celebrate .w { display: inline-block; animation: t-word 260ms var(--spring) both; animation-delay: calc(var(--i) * 60ms); }
+
+/* Clear: each look leaves the way it came in. */
+.screen__text.is-title.is-hidden { opacity: 0; filter: none; }
+.screen__text.is-title.tp-calm.is-hidden { filter: blur(1cqw); }
+.screen__text.is-title.tp-welcome.is-hidden { transform: translateY(-1.2cqw); }
+.screen__text.is-title.tp-celebrate.is-hidden { transform: scale(1.03); }
+
+/* Thumbnails and the stage display show the final frame. */
+
+/* Sparks: a deep-blue field, a slow light sweep and rising specks. CSS only, so it works offline. */
+.motion--spark { --m-bg: #0a0c16; --m1: #1d3f8f; --m2: #b5481f; --m3: #0f5c8a; }
+.motion--spark span:nth-child(1) { animation-duration: 14s; }
+.motion--spark span:nth-child(2) { animation-duration: 17s; }
+.motion--spark span:nth-child(3) { animation-duration: 20s; }
+.motion--spark::before { content: ''; position: absolute; inset: 0; z-index: 1; transform: translateX(-100%); background: linear-gradient(105deg, transparent 38%, rgb(255 255 255 / 0.12) 50%, transparent 62%); animation: sweep 8s ease-in-out infinite; }
+.motion--spark::after { content: ''; position: absolute; inset: -20% 0; z-index: 1; background: radial-gradient(circle, rgb(255 255 255 / 0.22) 0 0.5%, transparent 0.9%) 0 0 / 9% 16%, radial-gradient(circle, rgb(255 214 150 / 0.18) 0 0.7%, transparent 1.2%) 4% 8% / 13% 32%; animation: rise 16s linear infinite; }
+@keyframes sweep { 0% { transform: translateX(-100%); } 22% { transform: translateX(100%); } 100% { transform: translateX(100%); } }
+@keyframes rise { to { transform: translateY(-16%); } }
+.motion.is-paused::before, .motion.is-paused::after { animation-play-state: paused; }
+
+/* A hidden window (projector behind another app, OBS source switched off) pauses instead of drifting. */
+.doc-hidden .screen, .doc-hidden .screen *, .doc-hidden .screen *::before, .doc-hidden .screen *::after { animation-play-state: paused !important; }
+
+/* Reduced motion: from the Settings switch or the system. Backgrounds stop, titles just fade. */
+:root[data-motion='reduced'] .screen { --enter: none; }
+:root[data-motion='reduced'] .motion span, :root[data-motion='reduced'] .motion::before, :root[data-motion='reduced'] .motion::after { animation: none !important; }
+:root[data-motion='reduced'] .motion--spark::before, :root[data-motion='reduced'] .motion--spark::after { display: none; }
+:root[data-motion='reduced'] :is(.is-title p, .is-title .w, .lay-lower) { animation: t-fade 200ms linear both !important; animation-delay: 0s !important; }
+@media (prefers-reduced-motion: reduce) {
+  .screen { --enter: none; }
+  .motion span, .motion::before, .motion::after { animation: none !important; }
+  .motion--spark::before, .motion--spark::after { display: none; }
+  .is-title p, .is-title .w, .lay-lower { animation: t-fade 200ms linear both !important; animation-delay: 0s !important; }
+}
+
+/* Title position picker: a small 3x3 screen, the dot shows where the words sit. */
+.tplace { display: grid; grid-template-columns: repeat(3, 44px); gap: 4px; padding: 6px; width: fit-content; border-radius: 12px; background: var(--surface-2, rgb(255 255 255 / .04)); box-shadow: inset 0 0 0 1px var(--line-2); }
+.tplace button { height: 30px; border-radius: 7px; display: grid; place-items: center; transition: background .15s; }
+.tplace button:hover { background: rgb(255 255 255 / .06); }
+.tplace i { width: 8px; height: 8px; border-radius: 50%; background: var(--line-2); transition: transform .25s var(--spring), background .15s; }
+.tplace [aria-checked=true] i { background: var(--text); transform: scale(1.5); }
+/* The Backgrounds type switch pins under the Library tabs. */
+.bgs > .segmented:first-child { position: sticky; top: 84px; z-index: 4; } /* below the tabs plus their 10px backing plate */
+.bgs > .segmented:first-child { background: linear-gradient(rgb(0 0 0 / .25), rgb(0 0 0 / .25)), linear-gradient(var(--panel), var(--panel)), var(--bg); box-shadow: 0 0 0 8px var(--panel), 0 0 0 8px var(--bg); } /* solid, so tiles scroll out of sight behind it */

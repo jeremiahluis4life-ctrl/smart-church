@@ -4,17 +4,21 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiBibleTranslations, BOOKS, BUNDLED, CHAPTERS, findBooks, hasApiKey, lookup, offlineBible, onlineTranslations, parseRef, removeSaved, saveForOffline, savedTranslations, searchIn, storeImported, type Translation } from './bible'
 import { importBible } from './bibleImport'
 import { Icon } from './icons'
-import { defaultTheme, formatDuration, gradients, importSongText, linesToText, type PdfLine, maskDuration, motions, parseDuration, scriptureSuggestions, songSlides, uid, type Background, type ServiceItem, type Settings, type Song } from './data'
+import { defaultTheme, formatDuration, gradients, importSongText, linesToText, makeTitle, MAX_IMAGE_MB, MAX_VIDEO_MB, type PdfLine, maskDuration, motions, parseDuration, scriptureSuggestions, songSlides, TITLE_MAX, uid, type Background, type ServiceItem, type Settings, type Song, type TitleLayout, type TitleLook } from './data'
 import { BgLayer, Motion } from './Screen'
 import { fetchWithProgress, media, progress, useOnline, useSaved, type MediaInfo } from './store'
-import { Dropdown, Seg, type Toast } from './ui'
+import { Dropdown, Seg, TitleStyle, type Toast } from './ui'
+import { BG_FX } from './motion'
 
-type Tab = 'songs' | 'bible' | 'media' | 'backgrounds' | 'timers' | 'more'
-export type AddItem = (i: Omit<ServiceItem, 'id' | 'themeId'> & { themeId?: string }) => void
+type Tab = 'songs' | 'bible' | 'titles' | 'media' | 'backgrounds' | 'timers' | 'more'
+export type AddItem = (i: Omit<ServiceItem, 'id' | 'themeId'> & { themeId?: string }) => string
+export type UpdateItem = (id: string, p: Partial<ServiceItem>) => void
 /** Puts a looked-up passage in the service and Preview; keep=false leaves it as a draft the next lookup replaces. */
 export type ShowScripture = (i: Pick<ServiceItem, 'title' | 'slides'>, keep: boolean) => void
 
-export function Library({ songs, setSongs, mediaList, setMediaList, addItem, showScripture, notify, settings, onApplyBg, onEditNew }: {
+export function Library({ songs, setSongs, mediaList, setMediaList, addItem, updateItem, hasItem, showScripture, notify, settings, onApplyBg, onEditNew }: {
+  updateItem: UpdateItem
+  hasItem: (id: string) => boolean
   showScripture: ShowScripture
   songs: Song[]
   setSongs: (f: (s: Song[]) => Song[]) => void
@@ -30,7 +34,7 @@ export function Library({ songs, setSongs, mediaList, setMediaList, addItem, sho
   return (
     <div className="library">
       <div className="libtabs" role="tablist" aria-label="Library">
-        {(['songs', 'bible', 'media', 'timers', 'backgrounds', 'more'] as const).map(t => (
+        {(['songs', 'bible', 'titles', 'media', 'timers', 'backgrounds', 'more'] as const).map(t => (
           <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'is-on' : ''} onClick={() => setTab(t)}>
             {t[0].toUpperCase() + t.slice(1)}
           </button>
@@ -38,6 +42,7 @@ export function Library({ songs, setSongs, mediaList, setMediaList, addItem, sho
       </div>
       {tab === 'songs' && <Songs songs={songs} setSongs={setSongs} addItem={addItem} notify={notify} settings={settings} onEditNew={onEditNew} />}
       {tab === 'bible' && <Bible showScripture={showScripture} notify={notify} />}
+      {tab === 'titles' && <Titles addItem={addItem} updateItem={updateItem} hasItem={hasItem} />}
       {tab === 'media' && <Media mediaList={mediaList} setMediaList={setMediaList} addItem={addItem} notify={notify} onApplyBg={onApplyBg} onBrowseOnline={() => setTab('backgrounds')} />}
       {tab === 'backgrounds' && <Backgrounds mediaList={mediaList} setMediaList={setMediaList} onApplyBg={onApplyBg} notify={notify} />}
       {tab === 'timers' && <Timers addItem={addItem} notify={notify} />}
@@ -390,6 +395,8 @@ function Media({ mediaList, setMediaList, addItem, notify, onApplyBg, onBrowseOn
         } else if (/\.(pptx?|key)$/i.test(f.name)) {
           notify('For PowerPoint or Keynote, choose File › Export › PDF, then drop the PDF here.')
         } else if (/^(image|video|audio)\//.test(f.type)) {
+          const err = tooBig(f)
+          if (err) { notify(err); continue }
           progress.set({ label, value: i / list.length })
           const row = { id: uid(), name: f.name, type: f.type, blob: f as Blob, folder: folder ?? undefined }
           await media.put(row)
@@ -558,39 +565,75 @@ function Media({ mediaList, setMediaList, addItem, notify, onApplyBg, onBrowseOn
 
 // ---------------- Backgrounds ----------------
 
+/** The size limit for media people upload; null when the file is fine. */
+function tooBig(f: File) {
+  const mb = f.size / 1048576
+  if (f.type.startsWith('video') && mb > MAX_VIDEO_MB) return `${f.name} is ${Math.round(mb)} MB. Videos can be up to ${MAX_VIDEO_MB} MB. Try a shorter clip or export it at 1080p.`
+  if (f.type.startsWith('image') && mb > MAX_IMAGE_MB) return `${f.name} is ${Math.round(mb)} MB. Pictures can be up to ${MAX_IMAGE_MB} MB.`
+  return null
+}
+
 function Backgrounds({ mediaList, setMediaList, onApplyBg, notify }: {
   mediaList: MediaInfo[]; setMediaList: (f: (m: MediaInfo[]) => MediaInfo[]) => void; onApplyBg: (bg: Background | undefined) => void; notify: (m: string) => void
 }) {
   const saved = mediaList.filter(m => (m.tag === 'background' || !m.tag) && /^(image|video)/.test(m.type)) // not downloaded music
+  const upload = useRef<HTMLInputElement>(null)
+  const [view, setView] = useSaved<'motion' | 'colors' | 'saved' | 'online'>('bgView', 'motion')
   return (
     <div className="bgs">
-      <p className="muted">Tap one to use it behind the selected item.</p>
-      <h3>Motion <span className="muted">· works offline</span></h3>
-      <div className="tiles">
-        {motions.map(m => (
-          <button key={m.id} className="tile" onClick={() => onApplyBg({ type: 'motion', id: m.id })} aria-label={`${m.name} motion background`}>
-            <Motion id={m.id} paused /><span>{m.name}</span>
-          </button>
-        ))}
+      <Seg label="Background type" value={view} onChange={setView} options={[{ value: 'motion', label: 'Motion' }, { value: 'colors', label: 'Colors' }, { value: 'saved', label: 'Saved' }, { value: 'online', label: 'Online' }]} />
+      <div className="bgs__bar">
+        <p className="muted">Tap one to use it behind the selected item.</p>
+        <button className="btn btn--ghost btn--sm" onClick={() => onApplyBg(undefined)}>Use the style’s background</button>
       </div>
-      <h3>Colors</h3>
-      <div className="tiles tiles--small">
-        {gradients.map(g => <button key={g} className="tile" style={{ background: g }} onClick={() => onApplyBg({ type: 'css', value: g })} aria-label="Color background" />)}
-      </div>
-      {!!saved.length && (
+      {view === 'motion' && (
+        <div className="tiles">
+          {motions.map(m => (
+            <button key={m.id} className="tile" onClick={() => onApplyBg({ type: 'motion', id: m.id })} aria-label={`${m.name} motion background`}>
+              <Motion id={m.id} paused /><span>{m.name}</span>
+            </button>
+          ))}
+          {BG_FX.map(b => (
+            <button key={b.id} className="tile" onClick={() => onApplyBg({ type: 'fx', id: b.id })} aria-label={`${b.name} motion background`}>
+              <BgLayer bg={{ type: 'fx', id: b.id }} small /><span>{b.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {view === 'colors' && (
+        <div className="tiles tiles--small">
+          {gradients.map(g => <button key={g} className="tile" style={{ background: g }} onClick={() => onApplyBg({ type: 'css', value: g })} aria-label="Color background" />)}
+        </div>
+      )}
+      {view === 'saved' && (
         <>
-          <h3>Saved <span className="muted">· works offline</span></h3>
-          <div className="tiles">
-            {saved.map(m => (
-              <button key={m.id} className="tile" onClick={() => onApplyBg({ type: 'media', mediaId: m.id, mediaType: m.type })} aria-label={m.name} title={m.name}>
-                <BgLayer bg={{ type: 'media', mediaId: m.id, mediaType: m.type }} small />
-              </button>
-            ))}
-          </div>
+          <button className="btn btn--primary btn--sm" onClick={() => upload.current?.click()}><Icon name="plus" size={14} /> Upload a picture or video</button>
+          <p className="muted">Videos up to {MAX_VIDEO_MB} MB, pictures up to {MAX_IMAGE_MB} MB. Works offline.</p>
+          <input ref={upload} type="file" accept="image/*,video/*" hidden onChange={async e => {
+            const f = e.target.files?.[0]
+            e.target.value = ''
+            if (!f) return
+            const err = tooBig(f)
+            if (err) return notify(err)
+            try {
+              const row = { id: uid(), name: f.name, type: f.type, blob: f as Blob }
+              await media.put(row)
+              setMediaList(m => [...m, { id: row.id, name: row.name, type: row.type }])
+              onApplyBg({ type: 'media', mediaId: row.id, mediaType: row.type })
+            } catch { notify(`Couldn’t save ${f.name}. The disk may be full.`) }
+          }} />
+          {saved.length ? (
+            <div className="tiles">
+              {saved.map(m => (
+                <button key={m.id} className="tile" onClick={() => onApplyBg({ type: 'media', mediaId: m.id, mediaType: m.type })} aria-label={m.name} title={m.name}>
+                  <BgLayer bg={{ type: 'media', mediaId: m.id, mediaType: m.type }} small />
+                </button>
+              ))}
+            </div>
+          ) : <p className="muted">Nothing saved yet. Upload one, or pick one from Online.</p>}
         </>
       )}
-      <button className="btn btn--ghost btn--sm" onClick={() => onApplyBg(undefined)}>Use the style’s background</button>
-      <OnlineBackgrounds setMediaList={setMediaList} onApplyBg={onApplyBg} notify={notify} />
+      {view === 'online' && <OnlineBackgrounds setMediaList={setMediaList} onApplyBg={onApplyBg} notify={notify} />}
     </div>
   )
 }
@@ -694,7 +737,7 @@ function OnlineBackgrounds({ setMediaList, onApplyBg, notify }: { setMediaList: 
 
   return (
     <>
-      <h3>Online <span className="muted">· saved for offline once you pick one</span></h3>
+      <p className="muted">Pictures you pick are saved for offline use.</p>
       {!online ? (
         <p className="muted pad">Connect to the internet to browse more. Everything above works offline.</p>
       ) : (
@@ -824,6 +867,39 @@ function More({ addItem, notify }: { addItem: AddItem; notify: (m: string) => vo
         <button className="btn btn--ghost" disabled={!section.trim()}>Add divider</button>
       </form>
     </div>
+  )
+}
+
+// ---------------- Titles ----------------
+const TITLE_IDEAS = ['Welcome', 'Opening Prayer', 'Offering', 'Communion', 'Benediction', 'Worship']
+
+function Titles({ addItem, updateItem, hasItem }: { addItem: AddItem; updateItem: UpdateItem; hasItem: (id: string) => boolean }) {
+  const [text, setText] = useState('')
+  const [look, setLook] = useSaved<TitleLook>('titleLook', { fx: 'word', bgfx: 'aurora' })
+  const [layout, setLayout] = useSaved<TitleLayout>('titleLayout', 'full')
+  // The title being worked on: picking an effect adds it to the service once, then every change updates it in place.
+  const [draftId, setDraftId] = useState<string | null>(null)
+  const field = useRef<HTMLInputElement>(null)
+  const put = (t: string, l: TitleLook, lay: TitleLayout) => {
+    const item = makeTitle(t.trim() || 'Opening Prayer', 'plain', lay, l)
+    if (draftId && hasItem(draftId)) updateItem(draftId, { title: item.title, slides: item.slides })
+    else setDraftId(addItem(item))
+  }
+  return (
+    <form className="more" onSubmit={e => {
+      e.preventDefault()
+      if (!text.trim()) return
+      put(text, look, layout)
+      setDraftId(null) // the next change starts a new title
+      setText('')
+      field.current?.focus()
+    }}>
+      <input ref={field} className="field" autoFocus maxLength={TITLE_MAX} value={text} onChange={e => { setText(e.target.value); if (!e.target.value.trim()) setDraftId(null); if (draftId && hasItem(draftId) && e.target.value.trim()) put(e.target.value, look, layout) }} placeholder="Opening Prayer" aria-label="Title text" />
+      <div className="chips">
+        {TITLE_IDEAS.map(t => <button key={t} type="button" className="chip" onClick={() => { setText(t); if (draftId && hasItem(draftId)) put(t, look, layout); field.current?.focus() }}>{t}</button>)}
+      </div>
+      <TitleStyle value={{ ...look, layout }} onChange={({ layout: l, ...rest }) => { setLook(rest); setLayout(l); put(text, rest, l) }} />
+    </form>
   )
 }
 

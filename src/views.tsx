@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { seedThemes, type Slide } from './data'
-import { Screen } from './Screen'
+import { Screen, TitleText } from './Screen'
 import { mmss, useLive, useNow } from './store'
 
 const full = () => document.documentElement.requestFullscreen?.()
 const textOf = (s?: Slide | null) =>
-  s?.kind === 'text' ? s.text : s?.kind === 'media' ? s.text || `[${s.name}]` : s?.kind === 'countdown' ? s.label : s?.kind === 'camera' ? `[Camera: ${s.name}]` : s?.kind === 'web' ? `[Web: ${s.name}]` : s?.kind === 'clock' ? '[Clock]' : ''
+  s?.kind === 'text' || s?.kind === 'title' ? s.text : s?.kind === 'media' ? s.text || `[${s.name}]` : s?.kind === 'countdown' ? s.label : s?.kind === 'camera' ? `[Camera: ${s.name}]` : s?.kind === 'web' ? `[Web: ${s.name}]` : s?.kind === 'clock' ? '[Clock]' : ''
 
 /** Projector: full-bleed slide, nothing else. Double-click for fullscreen. */
 export function Output() {
@@ -36,7 +36,7 @@ export function Stage() {
           <>
             {/* Something sent to the stage only, e.g. a timer for the speaker; the room still sees the main screen. */}
             <figure className="stage__now">
-              <Screen slide={live.stageSlide.slide} theme={live.stageSlide.theme} bg={live.stageSlide.bg} startedAt={live.stageSlide.startedAt} video={{ playing: true, token: 0, muted: true }} />
+              <Screen still slide={live.stageSlide.slide} theme={live.stageSlide.theme} bg={live.stageSlide.bg} startedAt={live.stageSlide.startedAt} video={{ playing: true, token: 0, muted: true }} />
               <figcaption className="is-stage">Stage only · {live.stageSlide.title}</figcaption>
             </figure>
             <figure className="stage__next">
@@ -47,7 +47,7 @@ export function Stage() {
         ) : (
           <>
             <figure className="stage__now">
-              <Screen slide={live?.slide ?? null} theme={live?.theme ?? seedThemes[0]} bg={live?.bg} mode={live?.mode} alert={live?.alert} alertStyle={live?.alertStyle} alertPlace={live?.alertPlace} alertSize={live?.alertSize}
+              <Screen still slide={live?.slide ?? null} theme={live?.theme ?? seedThemes[0]} bg={live?.bg} mode={live?.mode} alert={live?.alert} alertStyle={live?.alertStyle} alertPlace={live?.alertPlace} alertSize={live?.alertSize}
                 startedAt={live?.startedAt} transition={live?.transition} video={{ playing: true, token: 0, ...live?.video, muted: true }} /* the projector carries the sound */ logoId={live?.logoId} logoPosition={live?.logoPosition} logoSize={live?.logoSize} videoControls={live?.videoControls} churchName={live?.churchName} />
               <figcaption>Live</figcaption>
             </figure>
@@ -67,10 +67,12 @@ export function Stage() {
 export function Lower() {
   const live = useLive()
   document.documentElement.classList.add('is-transparent')
-  const text = live?.mode === 'normal' && live.slide?.kind === 'text' ? live.slide.text : ''
+  const slide = live?.mode === 'normal' ? live.slide : null
+  const text = slide?.kind === 'text' ? slide.text : ''
   return (
     <div className="lower">
-      {text && <div className="lower__bar" key={text}><p>{text}</p>{live?.slide?.kind === 'text' && live.slide.label && /\s[A-Z]{2,4}$/.test(live.slide.label) && <cite>{live.slide.label}</cite>}</div>}
+      {text && <div className="lower__bar" key={text}><p>{text}</p>{slide?.kind === 'text' && slide.label && /\s[A-Z]{2,4}$/.test(slide.label) && <cite>{slide.label}</cite>}</div>}
+      {slide?.kind === 'title' && slide.text.trim() && <div className={`lower__bar is-title tp-${slide.preset}`} key={slide.text + live?.startedAt}><TitleText slide={slide} /></div>}
       {live?.alert && live.mode !== 'black' && <div className="lower__alert">{live.alert}</div>}
     </div>
   )

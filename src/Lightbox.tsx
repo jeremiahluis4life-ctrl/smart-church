@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { isScriptureLabel, type ServiceItem, type Slide, type Theme, type Transition } from './data'
+import { isScriptureLabel, TITLE_MAX, type ServiceItem, type Slide, type Theme, type Transition } from './data'
 import { Icon } from './icons'
 import { Screen } from './Screen'
+import { TitleStyle } from './ui'
 
 /** Big view of one slide. Browse with ← →, send it live, or edit its text right here. */
 export function Lightbox({ item, theme, index, liveIndex, startedAt, transition, startEditing, onIndex, onClose, onGoLive, onSave, onStyle }: {
@@ -23,11 +24,14 @@ export function Lightbox({ item, theme, index, liveIndex, startedAt, transition,
   const slide = item.slides[index]
   const [editing, setEditing] = useState(!!startEditing)
   const [draft, setDraft] = useState(slide)
+  const [stamp, setStamp] = useState(() => Date.now()) // when a title not on air last replayed here
   useEffect(() => setDraft(item.slides[index]), [index, item.slides])
 
   // Pictures and videos take text on top, edited the same way as any slide.
-  const canEdit = slide?.kind === 'text' || slide?.kind === 'countdown' || (slide?.kind === 'media' && /^(image|video)/.test(slide.type))
+  const canEdit = slide?.kind === 'text' || slide?.kind === 'title' || slide?.kind === 'countdown' || (slide?.kind === 'media' && /^(image|video)/.test(slide.type))
   const isText = draft.kind === 'text'
+  const isTitle = slide?.kind === 'title'
+  const shown = editing ? draft : slide
   // A countdown's words are the line above the timer, e.g. "Service begins in".
   const words = draft.kind === 'countdown' ? draft.label : draft.kind === 'text' || draft.kind === 'media' ? draft.text ?? '' : ''
   const setWords = (v: string) => setDraft(draft.kind === 'countdown' ? { ...draft, label: v } : draft.kind === 'text' || draft.kind === 'media' ? { ...draft, text: v } : draft)
@@ -36,11 +40,11 @@ export function Lightbox({ item, theme, index, liveIndex, startedAt, transition,
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest?.('input, textarea')) return e.key === 'Escape' && setEditing(false)
+      if ((e.target as HTMLElement).closest?.('input, textarea')) return e.key === 'Escape' && (setDraft(slide), setEditing(false)) // Escape drops the unsaved draft
       if (e.key === 'Escape') onClose()
       else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') go(1)
       else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') go(-1)
-      else if (e.key === 'Enter') onGoLive(index)
+      else if (e.key === 'Enter' && !editing) onGoLive(index) // while editing, Enter belongs to the focused button
       else return
       e.preventDefault()
       e.stopImmediatePropagation()
@@ -67,26 +71,38 @@ export function Lightbox({ item, theme, index, liveIndex, startedAt, transition,
       <div className={`lightbox__stage ${editing ? 'is-editing' : ''}`}>
         <button className="lightbox__nav" onClick={() => go(-1)} disabled={editing || index === 0} aria-label="Previous slide"><Icon name="chevronLeft" size={28} /></button>
         <div className="lightbox__screen">
-          <Screen slide={editing ? draft : slide} theme={theme} bg={item.bg} transition={editing ? 'cut' : transition} startedAt={index === liveIndex ? startedAt : undefined} />
+          <Screen slide={editing ? draft : slide} theme={theme} bg={item.bg} transition={editing ? 'cut' : transition} startedAt={index === liveIndex ? startedAt : shown?.kind === 'title' ? stamp : undefined} />
         </div>
         <button className="lightbox__nav" onClick={() => go(1)} disabled={editing || index === count - 1} aria-label="Next slide"><Icon name="chevronRight" size={28} /></button>
 
-        {editing && (draft.kind === 'text' || draft.kind === 'media' || draft.kind === 'countdown') && (
+        {editing && (draft.kind === 'text' || draft.kind === 'media' || draft.kind === 'countdown' || draft.kind === 'title') && (
           <aside className="lightbox__editor">
-            <span className="label">Slide text</span>
-            <textarea className="field field--area" autoFocus value={words} onChange={e => setWords(e.target.value)} aria-label="Slide text" placeholder={isText ? 'Type your text here' : draft.kind === 'countdown' ? 'Words above the timer, e.g. Service begins in' : 'Type words to show on top of this picture'} />
-            {draft.kind === 'text' && <>
-              <span className="label">Label</span>
-              <input className="field" value={draft.label ?? ''} onChange={e => setDraft({ ...draft, label: e.target.value || undefined })} placeholder="e.g. Chorus" aria-label="Slide label" />
-            </>}
-            <span className="label">Look</span>
-            <button className="btn btn--ghost lightbox__style" onClick={() => { if (draft !== slide && (!isText || draft.text?.trim())) onSave(index, draft); onStyle() }}>
-              <Icon name="text" size={14} /> Text style <span className="muted">· font, size, colour, position</span>
-            </button>
-            {item.kind === 'song' && <p className="muted">Saves into the song, so it stays changed every time you use it.</p>}
+            {draft.kind === 'title' ? (
+              <>
+                <span className="label">Title</span>
+                <input className="field" autoFocus maxLength={TITLE_MAX} value={draft.text} onChange={e => setDraft({ ...draft, text: e.target.value })} aria-label="Title text" placeholder="Opening Prayer"
+                  onKeyDown={e => { if (e.key === 'Enter' && draft.text.trim()) { onSave(index, { ...draft, text: draft.text.trim() }); setEditing(false) } }} />
+                <TitleStyle value={draft} onChange={v => { setDraft({ ...draft, ...v }); setStamp(Date.now()) }} />
+                <button className="btn btn--ghost" onClick={() => setStamp(Date.now())}><Icon name="replay" size={14} /> Replay</button>
+              </>
+            ) : (
+              <>
+                <span className="label">Slide text</span>
+                <textarea className="field field--area" autoFocus value={words} onChange={e => setWords(e.target.value)} aria-label="Slide text" placeholder={isText ? 'Type your text here' : draft.kind === 'countdown' ? 'Words above the timer, e.g. Service begins in' : 'Type words to show on top of this picture'} />
+                {draft.kind === 'text' && <>
+                  <span className="label">Label</span>
+                  <input className="field" value={draft.label ?? ''} onChange={e => setDraft({ ...draft, label: e.target.value || undefined })} placeholder="e.g. Chorus" aria-label="Slide label" />
+                </>}
+                <span className="label">Look</span>
+                <button className="btn btn--ghost lightbox__style" onClick={() => { if (draft !== slide && (!isText || draft.text?.trim())) onSave(index, draft); onStyle() }}>
+                  <Icon name="text" size={14} /> Text style <span className="muted">· font, size, colour, position</span>
+                </button>
+                {item.kind === 'song' && <p className="muted">Saves into the song, so it stays changed every time you use it.</p>}
+              </>
+            )}
             <div className="lightbox__editor-foot">
               <button className="btn btn--ghost" onClick={() => { setDraft(slide); setEditing(false) }}>Cancel</button>
-              <button className="btn btn--primary" disabled={isText && !draft.text?.trim()} onClick={() => { onSave(index, draft.kind === 'media' && !draft.text?.trim() ? { ...draft, text: undefined } : draft); setEditing(false) }}>Save slide</button>
+              <button className="btn btn--primary" disabled={(draft.kind === 'text' || draft.kind === 'title') && !draft.text.trim()} onClick={() => { onSave(index, draft.kind === 'media' && !draft.text?.trim() ? { ...draft, text: undefined } : draft.kind === 'title' ? { ...draft, text: draft.text.trim() } : draft); setEditing(false) }}>{draft.kind === 'title' ? 'Save title' : 'Save slide'}</button>
             </div>
           </aside>
         )}
@@ -100,8 +116,8 @@ export function Lightbox({ item, theme, index, liveIndex, startedAt, transition,
             ))}
           </div>
           <div className="lightbox__actions">
-            {canEdit && <button className="btn btn--ghost" onClick={onStyle}><Icon name="text" size={14} /> Text style</button>}
-            {canEdit && <button className="btn btn--ghost" onClick={() => setEditing(true)}><Icon name="pencil" /> Edit slide</button>}
+            {canEdit && !isTitle && <button className="btn btn--ghost" onClick={onStyle}><Icon name="text" size={14} /> Text style</button>}
+            {canEdit && <button className="btn btn--ghost" onClick={() => setEditing(true)}><Icon name="pencil" /> {isTitle ? 'Edit title' : 'Edit slide'}</button>}
             <button className="btn btn--live" onClick={() => onGoLive(index)}><Icon name="play" size={14} /> Go live</button>
           </div>
         </footer>

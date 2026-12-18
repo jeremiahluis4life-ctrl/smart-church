@@ -1,7 +1,7 @@
 // Parser self-check. Run: node selftest.mjs
 import assert from 'node:assert'
 import { readFileSync } from 'node:fs'
-import { describeTheme, youtubeEmbed, formatDuration, importSongText, linesToText, lyricsToSlides, maskDuration, parseDuration, seedSongs, songSlides } from './src/data.ts'
+import { makeTitle, TITLE_BG, TITLE_MAX, titlePresets, describeTheme, youtubeEmbed, formatDuration, importSongText, linesToText, lyricsToSlides, maskDuration, parseDuration, seedSongs, songSlides } from './src/data.ts'
 import { apiVerses, BOOKS, CHAPTERS, findBooks, parseRef, passage, searchIn } from './src/bible.ts'
 import { importBible } from './src/bibleImport.ts'
 
@@ -101,6 +101,13 @@ assert.equal(describeTheme({ size: 's', color: '#1d1a14', position: 'lower', fon
 }
 assert.match(youtubeEmbed('https://www.youtube.com/live/abcDEF12345?si=x'), /embed\/abcDEF12345/)
 assert.match(youtubeEmbed('https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv'), /live_stream\?channel=UCabcdefghijklmnopqrstuv/)
+{ // Titles: trimmed, capped, one title slide, every look has a background
+  const t = makeTitle('  Opening Prayer ', 'calm', 'lower')
+  assert.deepEqual([t.kind, t.title, t.themeId, t.slides.length], ['title', 'Opening Prayer', 'plain', 1])
+  assert.deepEqual(t.slides[0], { kind: 'title', text: 'Opening Prayer', preset: 'calm', layout: 'lower' })
+  assert.equal(makeTitle('x'.repeat(90), 'plain', 'full').title.length, TITLE_MAX)
+  assert.ok(titlePresets.every(p => TITLE_BG[p.id]), 'a background for every preset')
+}
 console.log('ok')
 
 // Hymnal: every hymn parses into slides, and a chorus repeats after each verse.

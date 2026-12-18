@@ -143,6 +143,9 @@ export function SettingsPanel({ settings, setSettings, usage, setUsage, setMedia
             <Row label="Transition" hint="How one slide changes to the next.">
               <Select label="Transition" value={settings.transition} onChange={transition => set({ transition })} options={transitions.map(v => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }))} />
             </Row>
+            <Row label="Reduce motion" hint="Titles and backgrounds stay still and slides cut instead of fading. Turn on if the projector computer ignores the system setting.">
+              <Toggle label="Reduce motion" checked={!!settings.reduceMotion} onChange={reduceMotion => set({ reduceMotion })} />
+            </Row>
             <Row label="Preview before live" hint="Clicking a slide previews it; press Enter to send it live.">
               <Toggle label="Preview before live" checked={settings.previewFirst} onChange={previewFirst => set({ previewFirst })} />
             </Row>

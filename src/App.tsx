@@ -1,5 +1,6 @@
+import { TEXT_FX } from './motion'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { defaultSettings, defaultTheme, kindPlural, setDefaultTheme, describeTheme, sectionTone, seedSongs, seedThemes, songSlides, THEME_RENAMES, THEMES_RETIRED, uid, isScriptureLabel, type Background, type Schedule, type ServiceItem, type Settings, type Slide, type Song, type Theme } from './data'
+import { defaultSettings, defaultTheme, kindPlural, setDefaultTheme, describeTheme, sectionTone, seedSongs, seedThemes, songSlides, THEME_RENAMES, THEMES_RETIRED, uid, isScriptureLabel, titlePresets, type Background, type Schedule, type ServiceItem, type Settings, type Slide, type Song, type Theme } from './data'
 import { SongEditor, TextEditor, ThemeEditor } from './Editors'
 import { hymns } from './hymns'
 import { Library, type AddItem, type ShowScripture } from './Library'
@@ -56,7 +57,8 @@ export default function App() {
   }, [notify])
   useEffect(() => {
     document.documentElement.dataset.ui = settings.ui
-  }, [settings.ui])
+    document.documentElement.dataset.motion = settings.reduceMotion ? 'reduced' : ''
+  }, [settings.ui, settings.reduceMotion])
 
   // One-time move to the 5 plainly named built-in styles; styles you renamed or use are left alone.
   useEffect(() => {
@@ -93,7 +95,7 @@ export default function App() {
     publishLive({
       slide: liveSlide?.kind === 'audio' ? null : liveSlide, next: nextSlide, nextTheme: nextItem && themeOf(nextItem), nextBg: nextItem?.bg, theme: liveTheme, bg: liveBg, mode, alert, alertStyle, alertPlace, alertSize, stageMsg, stageSlide,
       title: liveItem?.title ?? '', startedAt, serviceStart, transition: settings.transition, video,
-      logoId: settings.logoId, logoPosition: settings.logoPosition, logoSize: settings.logoSize, videoControls: settings.videoControls, churchName: settings.churchName, items: service.filter(i => i.slides.length && i.kind !== 'audio').map(i => ({ id: i.id, title: i.title })),
+      logoId: settings.logoId, logoPosition: settings.logoPosition, logoSize: settings.logoSize, videoControls: settings.videoControls, reduceMotion: settings.reduceMotion, churchName: settings.churchName, items: service.filter(i => i.slides.length && i.kind !== 'audio').map(i => ({ id: i.id, title: i.title })),
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [presenter, liveSlide, liveTheme, liveBg, nextSlide, nextItem, liveItem, themes, mode, alert, alertStyle, alertPlace, alertSize, stageMsg, stageSlide, startedAt, serviceStart, settings, video, service])
@@ -103,6 +105,7 @@ export default function App() {
     const slide = item?.slides[index]
     if (!item || !slide) return
     if (slide.kind === 'audio') return setAudioAt({ itemId, index }) // audio plays under slides; never replaces the screen
+    if (slide.kind === 'title' && mode === 'normal' && liveAt?.itemId === itemId && liveAt.index === index && sent?.slide === slide) return // a double-click must not replay a title that is already showing
     setLiveAt({ itemId, index })
     if (item.draft) updateItem(itemId, { draft: false }) // shown on screen: keep it in the service
     setSent({ slide, theme: themeOf(item), bg: item.bg })
@@ -127,12 +130,19 @@ export default function App() {
   moveRef.current = move
   // A countdown goes to the next slide at zero, unless you pressed "Stay here" (or it had already ended when it went live).
   const [stayAt, setStayAt] = useState(0)
-  const autoNext = presenter && liveSlide?.kind === 'countdown' && liveSlide.next !== false && !!nextPos && stayAt !== startedAt && countdownLeft(liveSlide, startedAt, Date.now()) > 0
+  // A slide waiting in Preview is the operator's choice, so the countdown goes there instead of the next slide in order.
+  const queued = settings.previewFirst && previewAt && slideAt(previewAt) && !(previewAt.itemId === liveAt?.itemId && previewAt.index === liveAt?.index) ? previewAt : null
+  const queuedItem = queued && service.find(i => i.id === queued.itemId)
+  const autoNext = presenter && liveSlide?.kind === 'countdown' && liveSlide.next !== false && (!!nextPos || !!queued) && stayAt !== startedAt && countdownLeft(liveSlide, startedAt, Date.now()) > 0
+  const autoRef = useRef(() => {})
+  autoRef.current = () => (queued ? goLive(queued.itemId, queued.index) : move(1))
   useEffect(() => {
     if (!autoNext || liveSlide?.kind !== 'countdown') return
-    const t = setTimeout(() => moveRef.current(1), countdownLeft(liveSlide, startedAt, Date.now()) + 300)
+    const t = setTimeout(() => autoRef.current(), countdownLeft(liveSlide, startedAt, Date.now()) + 300)
     return () => clearTimeout(t)
   }, [autoNext, liveSlide, startedAt])
+  // A corner logo sits over the slide; Black, Clear and the big centre logo hide it.
+  const titleHidden = mode === 'black' || mode === 'clear' || (mode === 'logo' && settings.logoPosition === 'center')
   const toggle = (m: Mode) => setMode(cur => (cur === m ? 'normal' : m))
   const clickSlide = (itemId: string, index: number) => (settings.previewFirst ? setPreviewAt({ itemId, index }) : goLive(itemId, index))
   const takePreview = () => previewAt && goLive(previewAt.itemId, previewAt.index)
@@ -147,6 +157,7 @@ export default function App() {
     if (full.kind === 'audio') setAudioAt({ itemId: full.id, index: 0 }) // ready in Live, paused
     if (full.kind === 'text' && full.slides.length === 1 && full.slides[0].kind === 'text' && !full.slides[0].text) { setEditing('text'); setPane('slides') } // blank text: start typing
     notify(`Added “${item.title}”`)
+    return full.id
   }
   const showScripture: ShowScripture = ({ title, slides }, keep) => {
     const draft = service.find(i => i.draft)
@@ -159,7 +170,10 @@ export default function App() {
   }
   const updateItem = (id: string, p: Partial<ServiceItem>) => setService(s => s.map(i => (i.id === id ? { ...i, ...p } : i)))
   // Text items are rebuilt from `source` when edited as a whole, so keep it in step.
-  const setSlides = (item: ServiceItem, slides: Slide[]) => updateItem(item.id, item.kind === 'text' ? { slides, source: slides.map(s => (s.kind === 'text' ? s.text : '')).join('\n\n') } : { slides })
+  const setSlides = (item: ServiceItem, slides: Slide[]) => {
+    const first = slides[0]
+    updateItem(item.id, item.kind === 'text' ? { slides, source: slides.map(s => (s.kind === 'text' ? s.text : '')).join('\n\n') } : item.kind === 'title' && first?.kind === 'title' ? { slides, title: first.text } : { slides })
+  }
   /** Save one slide. Song slides save into the song, so re-adding it or Edit lyrics keeps the change. */
   const saveSlide = (item: ServiceItem, i: number, slide: Slide) => {
     const old = item.slides[i]
@@ -247,10 +261,6 @@ export default function App() {
         <ProgressBar />
       </header>
 
-      <Panel className="p-library" title="Library" resize={<Resizer side="right" label="Resize library" min={240} max={440} value={layout.lib} onChange={lib => setLayout(l => ({ ...l, lib }))} onReset={() => setLayout(l => ({ ...l, lib: LAYOUT.lib }))} />}>
-        <Library songs={songs} setSongs={setSongs} mediaList={mediaList} setMediaList={setMediaList} addItem={addItem} showScripture={showScripture} notify={notify} settings={settings} onApplyBg={applyBg} onEditNew={() => setEditing('newSong')} />
-      </Panel>
-
       <Panel className="p-service" title={schedule.name} sub={`${plural(service.filter(i => i.kind !== 'header').length, 'item')}${liveItem ? ` · on item ${Math.max(0, service.filter(i => i.kind !== 'header').findIndex(i => i.id === liveItem.id)) + 1}` : ''}`} resize={<Resizer side="right" label="Resize service list" min={190} max={380} value={layout.svc} onChange={svc => setLayout(l => ({ ...l, svc }))} onReset={() => setLayout(l => ({ ...l, svc: LAYOUT.svc }))} />} aside={
         <ScheduleMenu schedules={schedules} current={schedule} setSchedules={setSchedules} setScheduleId={setScheduleId} notify={notify} />
       }>
@@ -261,15 +271,20 @@ export default function App() {
           }} />
       </Panel>
 
+      <Panel className="p-library" title="Library" resize={<Resizer side="right" label="Resize library" min={240} max={440} value={layout.lib} onChange={lib => setLayout(l => ({ ...l, lib }))} onReset={() => setLayout(l => ({ ...l, lib: LAYOUT.lib }))} />}>
+        <Library songs={songs} setSongs={setSongs} mediaList={mediaList} setMediaList={setMediaList} addItem={addItem} updateItem={updateItem} hasItem={id => service.some(i => i.id === id)} showScripture={showScripture} notify={notify} settings={settings} onApplyBg={applyBg} onEditNew={() => setEditing('newSong')} />
+      </Panel>
+
       <Panel className="p-slides" title={selected?.title ?? 'Slides'} aside={selected && !editing && selected.kind !== 'audio' && (
         <>
-          <StyleMenu themes={themes} value={selected.themeId} kind={kindPlural[kindKey(selected)]} isDefault={defaultTheme(settings, kindKey(selected)) === selected.themeId} onMakeDefault={() => { setSettings(s => ({ ...s, ...setDefaultTheme(s, kindKey(selected), selected.themeId) })); notify(`New ${kindPlural[kindKey(selected)]} will use “${themes.find(t => t.id === selected.themeId)?.name}”`) }} usage={id => service.filter(i => i.themeId === id && i.kind !== 'header').length} onChange={themeId => updateItem(selected.id, { themeId })} onEdit={() => setEditing('theme')} onNew={() => setEditing('newTheme')} />
+          {selected.kind !== 'title' && <StyleMenu themes={themes} value={selected.themeId} kind={kindPlural[kindKey(selected)]} isDefault={defaultTheme(settings, kindKey(selected)) === selected.themeId} onMakeDefault={() => { setSettings(s => ({ ...s, ...setDefaultTheme(s, kindKey(selected), selected.themeId) })); notify(`New ${kindPlural[kindKey(selected)]} will use “${themes.find(t => t.id === selected.themeId)?.name}”`) }} usage={id => service.filter(i => i.themeId === id && i.kind !== 'header').length} onChange={themeId => updateItem(selected.id, { themeId })} onEdit={() => setEditing('theme')} onNew={() => setEditing('newTheme')} />}
           {editingSong && <button className="btn btn--ghost btn--sm" onClick={() => setEditing('song')}>Edit lyrics</button>}
           {selected.kind === 'text' && <button className="btn btn--ghost btn--sm" onClick={() => setEditing('text')}>Edit text</button>}
+          {selected.kind === 'title' && <button className="btn btn--ghost btn--sm" onClick={() => setZoom({ itemId: selected.id, index: 0, edit: true })}>Edit title</button>}
         </>
       )}>
         {!selected ? (
-          <Empty title="Build your service" body="Pick songs, scripture, media or backgrounds from the Library. They line up in the Service in order."
+          <Empty title="Build your service" body="Add songs, scripture or titles from the Library to the Service."
             action={<button className="btn btn--primary btn--sm narrow-only" onClick={() => setPane('library')}>Open the Library</button>} />
         ) : (editing === 'song' || editing === 'newSong') && editingSong ? (
           <SongEditor song={editingSong} onDone={song => {
@@ -336,7 +351,14 @@ export default function App() {
             <button className="btn btn--ghost btn--sm" onClick={() => setStageAt(null)}>Back to screen</button>
           </div>
         )}
-        {autoNext && liveSlide?.kind === 'countdown' && <AutoNext slide={liveSlide} startedAt={startedAt} next={nextItem?.id === liveItem?.id ? 'the next slide' : `“${nextItem?.title}”`} onStay={() => setStayAt(startedAt)} />}
+        {liveSlide?.kind === 'title' && (
+          <div className="autonext" role="status">
+            <Icon name="text" size={14} />
+            <span>{titleHidden ? 'Title hidden' : <>On screen: <b>{liveSlide.text}</b></>}</span>
+            <button className="btn btn--ghost btn--lg" onClick={() => setMode(titleHidden ? 'normal' : 'clear')}>{titleHidden ? 'Show title' : 'Clear title'}</button>
+          </div>
+        )}
+        {autoNext && liveSlide?.kind === 'countdown' && <AutoNext slide={liveSlide} startedAt={startedAt} next={queuedItem ? (queuedItem.id === liveItem?.id ? 'the slide in Preview' : `“${queuedItem.title}”`) : nextItem?.id === liveItem?.id ? 'the next slide' : `“${nextItem?.title}”`} onStay={() => setStayAt(startedAt)} />}
         {((liveSlide?.kind === 'media' && liveSlide.type.startsWith('video')) || (liveSlide?.kind === 'web' && /youtu\.?be/.test(liveSlide.url))) && (
           <div className="vidbar">
             <button className="btn btn--ghost btn--sm" onClick={() => setVideo(v => ({ ...v, playing: !v.playing }))}>{video.playing ? 'Pause' : 'Play'}</button>
@@ -376,7 +398,7 @@ export default function App() {
       </Panel>
 
       <nav className="tabbar" aria-label="Sections">
-        {(['library', 'service', 'slides', 'live'] as const).map(p => (
+        {(['service', 'library', 'slides', 'live'] as const).map(p => (
           <button key={p} className={pane === p ? 'is-on' : ''} onClick={() => setPane(p)}>{p[0].toUpperCase() + p.slice(1)}</button>
         ))}
       </nav>
@@ -509,7 +531,7 @@ function ScheduleMenu({ schedules, current, setSchedules, setScheduleId, notify 
   )
 }
 
-const KIND_ICON: Record<ServiceItem['kind'], IconName> = { song: 'music', scripture: 'book', media: 'image', countdown: 'timer', clock: 'clock', header: 'text', text: 'text', camera: 'camera', web: 'globe', audio: 'volume', pdf: 'file' }
+const KIND_ICON: Record<ServiceItem['kind'], IconName> = { song: 'music', scripture: 'book', media: 'image', countdown: 'timer', clock: 'clock', header: 'text', text: 'text', camera: 'camera', web: 'globe', audio: 'volume', pdf: 'file', title: 'text' }
 
 /** One short line under each service item, e.g. "Song · 6 slides". */
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
@@ -525,6 +547,7 @@ function itemMeta(item: ServiceItem) {
     case 'media': return s0?.kind === 'media' && s0.type.startsWith('video') ? 'Video' : 'Image'
     case 'countdown': return 'Countdown'
     case 'clock': return 'Clock'
+    case 'title': return `Title${s0?.kind === 'title' ? ` · ${TEXT_FX.find(f => f.id === s0.fx)?.name ?? titlePresets.find(p => p.id === s0.preset)?.name}` : ''}`
     case 'audio': return 'Audio · plays under slides'
     case 'web': return 'Web page'
     case 'camera': return 'Live camera'
@@ -626,7 +649,7 @@ function SlideGrid({ item, theme, liveIndex, previewIndex, onClick, onZoom, onRe
               {s.kind === 'audio' ? <div className="screen screen--small audio-thumb">♪ {s.name}</div> : <Screen slide={s} theme={theme} bg={item.bg} small />}
             </button>
             <span className="thumb__tools">
-              {(s.kind === 'text' || s.kind === 'countdown' || (s.kind === 'media' && /^(image|video)/.test(s.type))) && <button aria-label={`Edit slide ${i + 1}`} title="Edit this slide" onClick={() => onZoom(i, true)}><Icon name="pencil" size={14} /></button>}
+              {(s.kind === 'text' || s.kind === 'title' || s.kind === 'countdown' || (s.kind === 'media' && /^(image|video)/.test(s.type))) && <button aria-label={`Edit slide ${i + 1}`} title="Edit this slide" onClick={() => onZoom(i, true)}><Icon name="pencil" size={14} /></button>}
               <button aria-label={`Expand slide ${i + 1}`} title="View large" onClick={() => onZoom(i)}><Icon name="expand" size={14} /></button>
               <button aria-label={`Remove slide ${i + 1}`} title="Remove this slide" onClick={() => onRemove(i)}><Icon name="trash" size={14} /></button>
             </span>
@@ -634,9 +657,9 @@ function SlideGrid({ item, theme, liveIndex, previewIndex, onClick, onZoom, onRe
           </div>
         )
       })}
-      <button className="thumb thumb--add" onClick={onAdd} aria-label="Add a blank slide">
+      {item.kind !== 'title' && <button className="thumb thumb--add" onClick={onAdd} aria-label="Add a blank slide">
         <span className="thumb__new"><Icon name="plus" size={18} /> New slide</span>
-      </button>
+      </button>}
     </div>
   )
 }

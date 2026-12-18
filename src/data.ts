@@ -8,11 +8,15 @@ export type Slide =
   | { kind: 'camera'; deviceId: string; name: string }
   | { kind: 'web'; url: string; name: string }
   | { kind: 'audio'; mediaId: string; name: string }
+  | { kind: 'title'; text: string; preset: TitlePreset; layout: TitleLayout; /** Text effect and moving background from motion.tsx; older titles use the preset. */ fx?: string; bgfx?: string; loop?: boolean; color?: string; scale?: number; place?: TitlePlace }
 
-export type MotionId = 'aurora' | 'ember' | 'tide' | 'haze' | 'bokeh'
+export type TitlePreset = 'calm' | 'welcome' | 'celebrate' | 'plain'
+export type TitleLayout = 'full' | 'lower'
+export type MotionId = 'aurora' | 'ember' | 'tide' | 'haze' | 'bokeh' | 'spark'
 export type Background =
   | { type: 'css'; value: string }
   | { type: 'motion'; id: MotionId }
+  | { type: 'fx'; id: string } // one of the 20 moving backgrounds in motion.tsx (BG_FX)
   | { type: 'media'; mediaId: string; mediaType: string; dim?: number } // dim: auto-darkening picked from the photo's brightness
   | { type: 'camera'; deviceId: string }
 
@@ -34,7 +38,7 @@ export type Theme = {
 }
 
 export type Song = { id: string; title: string; author: string; lyrics: string; copyright?: string; ccli?: string; arrangement?: string; lines?: number }
-export type ItemKind = 'song' | 'scripture' | 'media' | 'countdown' | 'clock' | 'header' | 'text' | 'camera' | 'web' | 'audio' | 'pdf'
+export type ItemKind = 'song' | 'scripture' | 'media' | 'countdown' | 'clock' | 'header' | 'text' | 'camera' | 'web' | 'audio' | 'pdf' | 'title'
 export type ServiceItem = { id: string; title: string; kind: ItemKind; songId?: string; themeId: string; slides: Slide[]; notes?: string; bg?: Background; source?: string; /** Scripture typed in the Bible tab and not yet shown or kept: the next lookup replaces it. */ draft?: boolean }
 export type Schedule = { id: string; name: string; items: ServiceItem[]; preset?: boolean }
 export type Transition = 'fade' | 'cut' | 'slide' | 'zoom' | 'blur'
@@ -58,6 +62,8 @@ export type Settings = {
   themeFor?: Partial<Record<ItemKind | 'hymn', string>>
   midi: boolean
   apiBibleKey?: string
+  /** Titles and motion backgrounds stay still (for a projector computer that ignores the system setting). */
+  reduceMotion?: boolean
 }
 
 export const defaultSettings: Settings = {
@@ -102,6 +108,25 @@ export const gradients = [
 export const motions: { id: MotionId; name: string }[] = [
   { id: 'aurora', name: 'Aurora' }, { id: 'ember', name: 'Ember' }, { id: 'tide', name: 'Tide' }, { id: 'haze', name: 'Haze' }, { id: 'bokeh', name: 'Bokeh' },
 ]
+
+// ---------------- Titles ----------------
+
+export const TITLE_MAX = 60
+/** The effect a title animates with and the background behind it. */
+/** Where a full-screen title sits: row then column, e.g. 'top-left'. */
+export type TitlePlace = `${'top' | 'middle' | 'bottom'}-${'left' | 'center' | 'right'}`
+/** Uploads are kept in the browser's storage, so a video background is capped to keep the app quick. */
+export const MAX_VIDEO_MB = 150
+export const MAX_IMAGE_MB = 25
+
+export type TitleLook = { fx?: string; bgfx?: string; loop?: boolean; color?: string; scale?: number; place?: TitlePlace }
+export const TITLE_BG: Record<TitlePreset, Background> = { calm: { type: 'motion', id: 'aurora' }, welcome: { type: 'motion', id: 'ember' }, celebrate: { type: 'motion', id: 'spark' }, plain: { type: 'css', value: '#0b0d12' } }
+export const titlePresets: { id: TitlePreset; name: string }[] = [{ id: 'calm', name: 'Calm' }, { id: 'welcome', name: 'Warm' }, { id: 'celebrate', name: 'Celebration' }, { id: 'plain', name: 'Plain' }]
+/** A one-slide service item for a typed title. Trimmed and capped; item.bg stays unset so the preset's background applies. */
+export function makeTitle(raw: string, preset: TitlePreset, layout: TitleLayout, look: TitleLook = {}) {
+  const text = raw.trim().slice(0, TITLE_MAX)
+  return { kind: 'title' as const, title: text, themeId: 'plain', slides: [{ kind: 'title' as const, text, preset, layout, ...look }] }
+}
 
 // ---------------- Songs ----------------
 
@@ -327,7 +352,7 @@ export const formatDuration = (secs: number) => {
 /** How a kind of item is named in "Use for new …". */
 export const kindPlural: Record<ItemKind | 'hymn', string> = {
   song: 'songs', hymn: 'hymns', scripture: 'scripture', text: 'text slides', media: 'pictures and videos', pdf: 'PDF slides',
-  countdown: 'countdowns', clock: 'clocks', camera: 'cameras', web: 'web pages', header: 'sections', audio: 'audio',
+  countdown: 'countdowns', clock: 'clocks', camera: 'cameras', web: 'web pages', header: 'sections', audio: 'audio', title: 'titles',
 }
 export const setDefaultTheme = (s: Settings, k: ItemKind | 'hymn', id: string): Partial<Settings> =>
   k === 'song' ? { songTheme: id } : k === 'scripture' ? { scriptureTheme: id } : { themeFor: { ...s.themeFor, [k]: id } }

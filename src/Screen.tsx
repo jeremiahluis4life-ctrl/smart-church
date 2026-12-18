@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react'
-import { isScriptureLabel, youtubeEmbed, type Background, type LogoPosition, type Slide, type Theme, type Transition } from './data'
+import { AnimatedText, Background as MotionBg } from './motion'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react'
+import { isScriptureLabel, TITLE_BG, youtubeEmbed, type Background, type LogoPosition, type Slide, type Theme, type Transition } from './data'
 import { mmss, useCamera, useMediaUrl, useNow, type Live, type Mode } from './store'
 
 type Props = {
@@ -20,26 +21,34 @@ type Props = {
   videoControls?: boolean
   churchName?: string
   small?: boolean
+  /** Show a title's final frame, in the Plain look, with no motion (the stage display). */
+  still?: boolean
 }
 
 /** One slide as the congregation sees it. Used for the projector, the monitors and every thumbnail. */
-export function Screen({ slide, theme, bg, mode = 'normal', alert, alertStyle = 'banner', alertPlace = 'bottom', alertSize = 'm', startedAt, transition = 'fade', video, logoId, logoPosition = 'top-right', logoSize = 100, videoControls = true, churchName = 'SMΛT Church', small }: Props) {
+export function Screen({ slide, theme, bg, mode = 'normal', alert, alertStyle = 'banner', alertPlace = 'bottom', alertSize = 'm', startedAt, transition = 'fade', video, logoId, logoPosition = 'top-right', logoSize = 100, videoControls = true, churchName = 'SMΛT Church', small, still }: Props) {
   const clockish = slide?.kind === 'countdown' || slide?.kind === 'clock'
   const now = useNow(clockish && !small)
   // A corner logo is a watermark over the slide; only the large centre logo replaces it.
   const fullLogo = mode === 'logo' && logoPosition === 'center'
   const hideText = mode !== 'normal' && !(mode === 'logo' && !fullLogo)
   const logoUrl = useMediaUrl(mode === 'logo' ? logoId : undefined)
-  const textKey = slide?.kind === 'text' || slide?.kind === 'media' ? slide.text ?? slide.kind : slide?.kind
+  const title = slide?.kind === 'title' ? (still && !slide.fx ? { ...slide, preset: 'plain' as const } : slide) : null
+  // A title keeps one element while its words are edited (no replay per keystroke) and gets a new one on every take.
+  const textKey = title ? 't' + startedAt : slide?.kind === 'text' || slide?.kind === 'media' ? slide.text ?? slide.kind : slide?.kind
+  const titleBg = title && (still && (!bg || bg.type === 'motion') ? TITLE_BG.plain : bg ?? TITLE_BG[title.preset])
+  // A lower-third title sits at the bottom, so a message banner moves up out of its way.
+  const place = title?.layout === 'lower' ? 'top' : alertPlace
 
-  const textRef = useFitText(textKey, theme)
+  const textRef = useFitText(title ? `${textKey}|${title.text}` : textKey, theme, !!title)
   return (
-    <div className={`screen tr-${transition} ${small ? 'screen--small' : ''}`} style={{ color: theme.color }}>
-      {mode !== 'black' && <BgLayer bg={bg ?? theme.bg} dim={theme.dim} blur={theme.blur} small={small} />}
+    <div className={`screen tr-${transition} ${small ? 'screen--small' : ''} ${title ? 'screen--title' : ''} ${still ? 'screen--still' : ''}`} style={{ color: theme.color }}>
+      {mode !== 'black' && title?.bgfx && !bg ? <MotionBg key={title.bgfx} bgId={title.bgfx} /> : mode !== 'black' && <BgLayer key={title?.preset} bg={titleBg || (bg ?? theme.bg)} dim={title && bg && !still ? Math.max(theme.dim, 0.45) : theme.dim} blur={theme.blur} small={small} />}
       {mode !== 'black' && !fullLogo && slide && <SlideMedia slide={slide} small={small} video={video} videoControls={videoControls} />}
 
-      <div key={textKey} ref={textRef} className={`screen__text pos-${theme.position} font-${theme.font} size-${theme.size} ${theme.shadow ? 'has-shadow' : ''} ${theme.outline ? 'has-outline' : ''} ${theme.textSize ? 'has-fs' : ''} ${hideText ? 'is-hidden' : ''}`}
-        style={{ textAlign: theme.align, alignItems: theme.align === 'left' ? 'flex-start' : 'center', ...(theme.textSize ? { '--fs': `${theme.textSize}cqw` } : {}) } as CSSProperties}>
+      <div key={textKey} ref={textRef} className={`screen__text ${title ? `is-title tp-${title.preset} lay-${title.layout} has-shadow` : `pos-${theme.position} font-${theme.font} size-${theme.size} ${theme.shadow ? 'has-shadow' : ''} ${theme.outline ? 'has-outline' : ''} ${theme.textSize ? 'has-fs' : ''}`} ${hideText ? 'is-hidden' : ''}`}
+        style={title ? titleStyle(title) : { textAlign: theme.align, alignItems: theme.align === 'left' ? 'flex-start' : 'center', ...(theme.textSize ? { '--fs': `${theme.textSize}cqw` } : {}) } as CSSProperties}>
+        {title && (title.fx ? <AnimatedText text={title.text.trim()} fxId={title.fx} size={(title.layout === 'lower' ? 4.6 : 8) * (title.scale ?? 1)} loop={!!title.loop} /> : <TitleText slide={title} />)}
         {slide?.kind === 'media' && slide.text && <p>{slide.text}</p>}
         {slide?.kind === 'text' && (
           <>
@@ -63,10 +72,24 @@ export function Screen({ slide, theme, bg, mode = 'normal', alert, alertStyle = 
         <div className={`screen__logo logo--${logoPosition}`} style={{ '--ls': logoSize / 100 } as CSSProperties}>{logoUrl ? <img src={logoUrl} alt={churchName} /> : <><Mark /> {churchName}</>}</div>
       )}
       {alert && mode !== 'black' && (
-        <div className={`screen__alert alert--${alertStyle} alert--${alertPlace} alert--${alertSize}`}>{alertStyle === 'scroll' ? <span>{alert}</span> : alert}</div>
+        <div className={`screen__alert alert--${alertStyle} alert--${place} alert--${alertSize}`}>{alertStyle === 'scroll' ? <span>{alert}</span> : alert}</div>
       )}
     </div>
   )
+}
+
+/** A title's own colour, size and (full screen) position. */
+function titleStyle(t: Extract<Slide, { kind: 'title' }>): CSSProperties {
+  const [row, col] = (t.layout === 'full' && t.place ? t.place : 'middle-center').split('-')
+  const end = (v: string) => (v === 'top' || v === 'left' ? 'flex-start' : v === 'middle' || v === 'center' ? 'center' : 'flex-end')
+  return { '--tc': t.color ?? '#fff', '--ts': t.scale ?? 1, ...(t.layout === 'full' ? { justifyContent: end(row), alignItems: end(col), textAlign: col as CSSProperties['textAlign'] } : {}) } as CSSProperties
+}
+
+/** The words of a title; the look comes from the tp- class on the element around it. Celebration brings its words in one by one. */
+export function TitleText({ slide }: { slide: Extract<Slide, { kind: 'title' }> }) {
+  const text = slide.text.trim()
+  if (!text) return null
+  return <p>{slide.preset === 'celebrate' ? text.split(/\s+/).map((w, i) => <Fragment key={i}>{i > 0 && ' '}<span className="w" style={{ '--i': Math.min(i, 5) } as CSSProperties}>{w}</span></Fragment>) : text}</p>
 }
 
 export function countdownLeft(slide: Extract<Slide, { kind: 'countdown' }>, startedAt: number, now: number) {
@@ -86,6 +109,7 @@ export function BgLayer({ bg, dim = 0, blur = 0, small }: { bg: Background; dim?
     <div className="bg" aria-hidden="true">
       {bg.type === 'css' && <div className="bg__fill" style={{ background: bg.value, filter }} />}
       {bg.type === 'motion' && <Motion id={bg.id} paused={small} />}
+      {bg.type === 'fx' && <div className={`bg__fill ${small ? 'is-paused' : ''}`}><MotionBg bgId={bg.id} /></div>}
       {bg.type === 'media' && url && (bg.mediaType.startsWith('video')
         ? <video className="bg__fill bg__fit" src={url} autoPlay={!small} muted loop playsInline style={{ filter }} />
         : <>
@@ -166,17 +190,21 @@ export const Mark = () => (
 )
 
 /** Shrinks slide text (down to 40%) until every line fits the screen, so a long verse is never cut off. A size picked on the slider is the user's call and is left alone. */
-function useFitText(key: unknown, theme: Theme) {
+function useFitText(key: unknown, theme: Theme, isTitle = false) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
     el.style.setProperty('--fit', '1')
-    if (theme.textSize) return
+    if (theme.textSize && !isTitle) return // titles ignore the style's size
     const fit = () => {
       const kids = [...el.children] as HTMLElement[]
       const gap = parseFloat(getComputedStyle(el).rowGap) || 0
-      const over = () => kids.reduce((h, c) => h + c.offsetHeight, 0) + gap * (kids.length - 1) > el.clientHeight
+      const cs = getComputedStyle(el)
+      const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom)
+      // Layout heights ignore the entrance transform; a title's box is capped by its fixed height or max-height.
+      const room = isTitle ? Math.min(el.clientHeight, parseFloat(cs.maxHeight) || 1e9) - pad + 1 : el.clientHeight
+      const over = () => kids.reduce((h, c) => h + c.offsetHeight, 0) + gap * (kids.length - 1) > room
       let f = 1
       el.style.setProperty('--fit', '1')
       while (over() && f > 0.4) { f -= 0.05; el.style.setProperty('--fit', String(f)) }
@@ -185,6 +213,6 @@ function useFitText(key: unknown, theme: Theme) {
     const ro = new ResizeObserver(fit)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [key, theme])
+  }, [key, theme, isTitle])
   return ref
 }
