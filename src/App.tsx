@@ -407,7 +407,7 @@ export default function App() {
           <div className="autonext" role="status">
             <Icon name="text" size={14} />
             <span>{titleHidden ? 'Announcement hidden' : <>On screen: <b>{liveSlide.text}</b></>}</span>
-            <button className="btn btn--ghost btn--lg" onClick={() => setMode(titleHidden ? 'normal' : 'clear')}>{titleHidden ? 'Show announcement' : 'Clear announcement'}</button>
+            <button className="btn btn--ghost btn--sm" onClick={() => setMode(titleHidden ? 'normal' : 'clear')} aria-label={titleHidden ? 'Show announcement' : 'Clear announcement'}>{titleHidden ? 'Show' : 'Clear'}</button>
           </div>
         )}
         {autoNext && liveSlide?.kind === 'countdown' && <AutoNext slide={liveSlide} startedAt={startedAt} next={queuedItem ? (queuedItem.id === liveItem?.id ? 'the slide in Preview' : `“${queuedItem.title}”`) : nextItem?.id === liveItem?.id ? 'the next slide' : `“${nextItem?.title}”`} onStay={() => setStayAt(startedAt)} />}

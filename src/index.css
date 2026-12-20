@@ -1064,3 +1064,5 @@ video.bg__fit { background: #000; }
 .style-ed__default { display: inline-flex; align-items: center; gap: 8px; margin-right: auto; font-size: 13px; cursor: pointer; }
 .style-ed__foot > .style-ed__hint:first-child { margin-right: auto; }
 .style-ed__default.is-locked { cursor: default; } .style-ed__default .fs-plain:disabled { opacity: .6; }
+.autonext b { font-weight: 550; }
+.autonext { border-radius: 999px; padding-left: 14px; padding-right: 6px; } .autonext .btn { border-radius: 999px; }
