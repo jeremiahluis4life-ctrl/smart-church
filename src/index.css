@@ -1060,3 +1060,4 @@ video.bg__fit { background: #000; }
 .service__btn { gap: 8px; padding: 6px 6px 6px 8px; }
 .service__icon { width: 26px; height: 26px; border-radius: 7px; }
 .service__icon svg { width: 14px; height: 14px; }
+.p-service .panel__head h2 { font-size: 12px; font-weight: 550; }
