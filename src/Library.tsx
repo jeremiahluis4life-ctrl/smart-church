@@ -199,7 +199,7 @@ function Bible({ showScripture, notify }: { showScripture: ShowScripture; notify
       </div>
       {result === 'loading' && <div className="passage passage--loading" aria-busy="true"><span /><span /><span /></div>}
       {passageReady && (
-        <div className="passage passage--keep" role="button" tabIndex={0} title="Click to keep it in the service (or press Enter)" aria-label={`Keep ${passageReady.title} in the service`}
+        <div className="passage passage--keep" role="button" tabIndex={0} title="Click to keep it in the lineup (or press Enter)" aria-label={`Keep ${passageReady.title} in the lineup`}
           onClick={() => add()} onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), add())}>
           <div className="passage__head">
             <strong>{passageReady.title} <span className="muted">{tr.code} · {passageReady.slides.length} slide{passageReady.slides.length === 1 ? '' : 's'}</span></strong>
@@ -461,7 +461,7 @@ function Media({ mediaList, setMediaList, addItem, notify, onApplyBg, onBrowseOn
     const kind = m.type.split('/')[0]
     return (
       <li key={m.id} className="mtile" draggable onDragStart={e => { e.dataTransfer.setData('text/sc-media', m.id); e.dataTransfer.effectAllowed = 'move' }}>
-        <button className="mtile__thumb" onClick={() => add(m)} aria-label={`Add ${m.name} to the service`} title="Add to service">
+        <button className="mtile__thumb" onClick={() => add(m)} aria-label={`Add ${m.name} to the lineup`} title="Add to lineup">
           {kind === 'audio' ? <span className="mtile__audio"><Icon name="play" size={20} /></span> : <BgLayer bg={{ type: 'media', mediaId: m.id, mediaType: m.type }} small />}
           {kind !== 'image' && <span className="mtile__kind">{kind === 'video' ? 'Video' : 'Audio'}</span>}
           {!folder && m.folder && <span className="mtile__folder"><Icon name="folder" size={12} /> {m.folder}</span>}
@@ -861,7 +861,7 @@ function More({ addItem, notify }: { addItem: AddItem; notify: (m: string) => vo
       <button className="btn btn--ghost btn--sm" onClick={() => addItem({ kind: 'text', title: 'Text slides', source: '', slides: [{ kind: 'text', text: '' }] })}><Icon name="plus" size={14} /> New text slides</button>
 
       <h3>Section divider</h3>
-      <p className="muted">A label in the service list that splits it into parts, like Worship or Sermon. It never shows on the screen.</p>
+      <p className="muted">A label in the lineup that splits it into parts, like Worship or Sermon. It never shows on the screen.</p>
       <form className="inline-form" onSubmit={e => { e.preventDefault(); if (section.trim()) { addItem({ kind: 'header', title: section.trim(), slides: [] }); setSection('') } }}>
         <input className="field" value={section} onChange={e => setSection(e.target.value)} placeholder="e.g. Worship" aria-label="Divider name" />
         <button className="btn btn--ghost" disabled={!section.trim()}>Add divider</button>
@@ -877,7 +877,7 @@ function Titles({ addItem, updateItem, hasItem }: { addItem: AddItem; updateItem
   const [text, setText] = useState('')
   const [look, setLook] = useSaved<TitleLook>('titleLook', { fx: 'word', bgfx: 'aurora' })
   const [layout, setLayout] = useSaved<TitleLayout>('titleLayout', 'full')
-  // The title being worked on: picking an effect adds it to the service once, then every change updates it in place.
+  // The title being worked on: the first letter typed (or a quick option) adds it to the service and shows it; every change after updates it in place.
   const [draftId, setDraftId] = useState<string | null>(null)
   const field = useRef<HTMLInputElement>(null)
   const put = (t: string, l: TitleLook, lay: TitleLayout) => {
@@ -894,9 +894,9 @@ function Titles({ addItem, updateItem, hasItem }: { addItem: AddItem; updateItem
       setText('')
       field.current?.focus()
     }}>
-      <input ref={field} className="field" autoFocus maxLength={TITLE_MAX} value={text} onChange={e => { setText(e.target.value); if (!e.target.value.trim()) setDraftId(null); if (draftId && hasItem(draftId) && e.target.value.trim()) put(e.target.value, look, layout) }} placeholder="Opening Prayer" aria-label="Title text" />
+      <input ref={field} className="field" autoFocus maxLength={TITLE_MAX} value={text} onChange={e => { setText(e.target.value); if (e.target.value.trim()) put(e.target.value, look, layout) }} placeholder="Opening Prayer" aria-label="Title text" />
       <div className="chips">
-        {TITLE_IDEAS.map(t => <button key={t} type="button" className="chip" onClick={() => { setText(t); if (draftId && hasItem(draftId)) put(t, look, layout); field.current?.focus() }}>{t}</button>)}
+        {TITLE_IDEAS.map(t => <button key={t} type="button" className="chip" onClick={() => { setText(t); put(t, look, layout); field.current?.focus() }}>{t}</button>)}
       </div>
       <TitleStyle value={{ ...look, layout }} onChange={({ layout: l, ...rest }) => { setLook(rest); setLayout(l); put(text, rest, l) }} />
     </form>

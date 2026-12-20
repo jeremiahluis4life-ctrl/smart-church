@@ -213,7 +213,7 @@ export function SettingsPanel({ settings, setSettings, usage, setUsage, setMedia
 
         {tab === 'backup' && (
           <Group title="Backup">
-            <Row label="Save backup" hint="Songs, services, themes, settings and media in one file."><button className="btn btn--ghost btn--sm" onClick={backup}><Icon name="download" /> Save</button></Row>
+            <Row label="Save backup" hint="Songs, programs, styles, settings and media in one file."><button className="btn btn--ghost btn--sm" onClick={backup}><Icon name="download" /> Save</button></Row>
             <Row label="Restore" hint="Replaces what’s here with the backup.">
               <button className="btn btn--ghost btn--sm" onClick={() => restoreFile.current?.click()}><Icon name="folder" /> Choose file</button>
               <input ref={restoreFile} type="file" accept=".json,application/json" hidden onChange={e => restore(e.target.files?.[0])} />

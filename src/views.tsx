@@ -64,7 +64,7 @@ export function Stage({ onProjector }: { onProjector?: boolean }) {
               <figcaption>Live</figcaption>
             </figure>
             <figure className="stage__next">
-              {live?.next ? <Screen slide={live.next} theme={live.nextTheme ?? live.theme ?? seedThemes[0]} bg={live.nextTheme ? live.nextBg : live.bg} small /> : <div className="stage__end">End of service</div>}
+              {live?.next ? <Screen slide={live.next} theme={live.nextTheme ?? live.theme ?? seedThemes[0]} bg={live.nextTheme ? live.nextBg : live.bg} small /> : <div className="stage__end">End of lineup</div>}
               <figcaption>Next</figcaption>
               {live?.next && <p>{textOf(live.next)}</p>}
             </figure>

@@ -83,6 +83,8 @@ export function Screen({ slide, theme, bg, mode = 'normal', alert, alertStyle = 
 function CornerTimer({ corner }: { corner: Corner }) {
   const now = useNow()
   const s = corner.slide
+  // A finished countdown leaves the screen at 0:00 instead of sitting there.
+  if (s.kind === 'countdown' && countdownLeft(s, corner.startedAt, now) <= 0) return null
   return (
     <div className={`screen__corner corner--${corner.place} corner--${corner.size}`} role="timer">
       {s.kind === 'countdown' ? <>{s.label && <span>{s.label}</span>}<strong>{mmss(countdownLeft(s, corner.startedAt, now))}</strong></> : <strong>{new Date(now).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</strong>}

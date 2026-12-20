@@ -20,7 +20,7 @@ export default function App() {
   const [themes, setThemes] = useSaved<Theme[]>('themes', seedThemes)
   const [themesV2, setThemesV2] = useSaved('themesV2', false)
   const [settings, setSettings] = useSaved<Settings>('settings', defaultSettings)
-  const [schedules, setSchedules] = useSaved<Schedule[]>('schedules', [{ id: 'main', name: 'Sunday Service', items: [] }])
+  const [schedules, setSchedules] = useSaved<Schedule[]>('schedules', [{ id: 'main', name: 'Sunday Program', items: [] }])
   const [scheduleId, setScheduleId] = useSaved('scheduleId', 'main')
   const [usage, setUsage] = useSaved<Usage[]>('usage', [])
   const [selectedId, setSelectedId] = useSaved<string | null>('selected', null)
@@ -79,7 +79,7 @@ export default function App() {
   const setPlanItems = useCallback((f: (s: ServiceItem[]) => ServiceItem[]) => setSchedules(all => all.map(s => (s.id === plan?.id ? { ...s, items: f(s.items) } : s))), [plan?.id, setSchedules])
   const startPlan = () => {
     const id = uid(), d = new Date(); d.setDate(d.getDate() + ((7 - d.getDay()) % 7 || 7)) // next Sunday
-    setSchedules(all => [...all, { id, name: uniqueName(`Service ${d.toLocaleDateString()}`, all), items: [] }]); setPlanId(id); setPlanOn(true)
+    setSchedules(all => [...all, { id, name: uniqueName(`Program ${d.toLocaleDateString()}`, all), items: [] }]); setPlanId(id); setPlanOn(true)
   }
   // Leaving Plan drops a plan that never got an item, so peeking leaves no empty services behind.
   const stopPlan = () => { if (plan && !plan.items.length) setSchedules(all => all.filter(s => s.id !== plan.id)); setPlanOn(false) }
@@ -103,6 +103,12 @@ export default function App() {
   const upItem = queued ? queuedItem || undefined : nextItem
   const upSlide = queued ? slideAt(queued) : nextSlide
   const [corner, setCorner] = useSaved<Corner | null>('corner', null)
+  // When a corner countdown runs out, close it (the screens already hide it at 0:00), so its controls go too.
+  useEffect(() => {
+    if (corner?.slide.kind !== 'countdown') return
+    const t = setTimeout(() => setCorner(null), Math.max(0, countdownLeft(corner.slide, corner.startedAt, Date.now())) + 500)
+    return () => clearTimeout(t)
+  }, [corner, setCorner])
   // Layers the projector draws over the live slide; the Live monitor and its expanded view both show them.
   const onScreen = { mode, alert, alertStyle, alertPlace, alertSize, video: { ...video, muted: true }, logoId: settings.logoId, logoPosition: settings.logoPosition, logoSize: settings.logoSize, churchName: settings.churchName, corner }
   const [projectorLook, setProjectorLook] = useSaved<'slides' | 'stage'>('projectorLook', 'slides')
@@ -205,10 +211,10 @@ export default function App() {
       return notify('Lyrics saved to the song')
     }
     setSlides(item, item.slides.map((s, j) => (j === i ? slide : s)))
-    notify(song ? 'Slide saved for this service' : 'Slide saved')
+    notify(song ? 'Slide saved for this lineup' : 'Slide saved')
   }
   const applyBg = async (bg: Background | undefined) => {
-    if (!selected) return notify('Pick a service item first')
+    if (!selected) return notify('Pick an item in the lineup first')
     if (bg?.type === 'media' && bg.dim === undefined) {
       const row = await media.get(bg.mediaId).catch(() => undefined)
       bg = { ...bg, dim: row ? await autoDimFor(row.blob) : 0.35 }
@@ -281,24 +287,24 @@ export default function App() {
         <ProgressBar />
       </header>
 
-      <Panel className="p-service" title={schedule.name} sub={`${plural(service.filter(i => i.kind !== 'header').length, 'item')}${liveItem ? ` · on item ${Math.max(0, service.filter(i => i.kind !== 'header').findIndex(i => i.id === liveItem.id)) + 1}` : ''}`} resize={<Resizer side="right" label="Resize service list" min={190} max={380} value={layout.svc} onChange={svc => setLayout(l => ({ ...l, svc }))} onReset={() => setLayout(l => ({ ...l, svc: LAYOUT.svc }))} />} aside={
+      <Panel className="p-service" title={isDefaultName(schedule.name) ? 'Lineup' : schedule.name} sub={`${plural(service.filter(i => i.kind !== 'header').length, 'item')}${liveItem ? ` · on item ${Math.max(0, service.filter(i => i.kind !== 'header').findIndex(i => i.id === liveItem.id)) + 1}` : ''}`} resize={<Resizer side="right" label="Resize lineup" min={190} max={380} value={layout.svc} onChange={svc => setLayout(l => ({ ...l, svc }))} onReset={() => setLayout(l => ({ ...l, svc: LAYOUT.svc }))} />} aside={
         <ScheduleMenu schedules={schedules} current={schedule} planId={plan?.id} setSchedules={setSchedules} setScheduleId={setScheduleId} notify={notify} />
       }>
-        <Seg full label="Service or plan" value={plan ? 'plan' : 'service'} onChange={v => (v === 'plan' ? (schedules.some(s => s.id === planId && s.id !== schedule.id && !s.preset) ? setPlanOn(true) : startPlan()) : stopPlan())}
-          options={[{ value: 'service', label: 'Service' }, { value: 'plan', label: 'Plan ahead' }]} />
+        <Seg full label="Lineup or plan" value={plan ? 'plan' : 'service'} onChange={v => (v === 'plan' ? (schedules.some(s => s.id === planId && s.id !== schedule.id && !s.preset) ? setPlanOn(true) : startPlan()) : stopPlan())}
+          options={[{ value: 'service', label: 'Lineup' }, { value: 'plan', label: 'Plan ahead' }]} />
         {plan ? (
           <>
             <div className="plan-bar">
               <Dropdown label={<><Icon name="folder" size={14} /> Change</>} items={[
                 ...schedules.filter(s => !s.preset && s.id !== schedule.id).map(s => ({ label: `${s.name} · ${plural(s.items.length, 'item')}`, active: s.id === plan.id, onSelect: () => setPlanId(s.id) })),
                 'divider' as const,
-                { label: <><Icon name="plus" size={14} /> Plan another service</>, onSelect: startPlan },
+                { label: <><Icon name="plus" size={14} /> Plan another program</>, onSelect: startPlan },
               ]} />
               <button className="btn btn--primary btn--sm" disabled={!plan.items.length} onClick={() => { setScheduleId(plan.id); setPlanOn(false); notify(`Opened “${plan.name}”. Ready to present.`) }}>Open now</button>
             </div>
-            <input className="field field--sm plan-name" value={plan.name} onChange={e => setSchedules(all => all.map(s => (s.id === plan.id ? { ...s, name: e.target.value } : s)))} aria-label="Planned service name" />
+            <input className="field field--sm plan-name" value={plan.name} onChange={e => setSchedules(all => all.map(s => (s.id === plan.id ? { ...s, name: e.target.value } : s)))} aria-label="Planned program name" />
             {plan.items.length ? <ServiceList service={plan.items} setService={setPlanItems} notify={notify} onSelect={() => {}} />
-              : <Empty title="Plan your lineup" body="Tap + on anything in the Library. It goes into this plan, not the service on screen." />}
+              : <Empty title="Plan your lineup" body="Tap + on anything in the Library. It goes into this plan, not the lineup on screen." />}
           </>
         ) : (
           <ServiceList service={service} setService={setService} selectedId={selected?.id} liveId={liveAt?.itemId} notify={notify}
@@ -330,7 +336,7 @@ export default function App() {
         </>
       )}>
         {!selected ? (
-          <Empty title="Build your service" body="Add songs, scripture or titles from the Library to the Service."
+          <Empty title="Build your lineup" body="Add songs, scripture or titles from the Library to the Lineup."
             action={<button className="btn btn--primary btn--sm narrow-only" onClick={() => setPane('library')}>Open the Library</button>} />
         ) : (editing === 'song' || editing === 'newSong') && editingSong ? (
           <SongEditor song={editingSong} onDone={song => {
@@ -434,7 +440,7 @@ export default function App() {
         ) : (
           <div className="next">
             <span className="label">Next</span>
-            <div className="next__thumb">{nextSlide ? <Screen slide={nextSlide} theme={themeOf(nextItem)} bg={nextItem?.bg} small /> : <span className="muted">End of service</span>}{nextPos && nextSlide && <button className="expand-btn" aria-label="Expand next slide" onClick={() => setZoom(nextPos)}><Icon name="expand" size={14} /></button>}</div>
+            <div className="next__thumb">{nextSlide ? <Screen slide={nextSlide} theme={themeOf(nextItem)} bg={nextItem?.bg} small /> : <span className="muted">End of lineup</span>}{nextPos && nextSlide && <button className="expand-btn" aria-label="Expand next slide" onClick={() => setZoom(nextPos)}><Icon name="expand" size={14} /></button>}</div>
           </div>
         )}
 
@@ -458,7 +464,7 @@ export default function App() {
 
       <nav className="tabbar" aria-label="Sections">
         {(['service', 'library', 'slides', 'live'] as const).map(p => (
-          <button key={p} className={pane === p ? 'is-on' : ''} onClick={() => setPane(p)}>{p[0].toUpperCase() + p.slice(1)}</button>
+          <button key={p} className={pane === p ? 'is-on' : ''} onClick={() => setPane(p)}>{p === 'service' ? 'Lineup' : p[0].toUpperCase() + p.slice(1)}</button>
         ))}
       </nav>
 
@@ -544,33 +550,33 @@ function ScheduleMenu({ schedules, current, planId, setSchedules, setScheduleId,
   if (target)
     return (
       <form onSubmit={e => { e.preventDefault(); rename((e.currentTarget.elements.namedItem('name') as HTMLInputElement).value) }}>
-        <input className="field field--sm" name="name" ref={focusName} defaultValue={target.name} aria-label={target.preset ? 'Preset name' : 'Service name'} onBlur={e => rename(e.target.value)} onKeyDown={e => e.key === 'Escape' && setRenaming(null)} />
+        <input className="field field--sm" name="name" ref={focusName} defaultValue={target.name} aria-label={target.preset ? 'Preset name' : 'Program name'} onBlur={e => rename(e.target.value)} onKeyDown={e => e.key === 'Escape' && setRenaming(null)} />
       </form>
     )
   return (
     <>
-      <Dropdown align="right" wide label={<><Icon name="folder" size={14} /> Services</>} items={[
+      <Dropdown align="right" wide label={<><Icon name="folder" size={14} /> Programs</>} items={[
         ...schedules.filter(s => !s.preset).map(s => ({ label: <ServiceRow s={s} tag={s.id === current.id ? 'On screen' : s.id === planId ? 'Planning' : undefined} />, active: s.id === current.id, onSelect: () => setScheduleId(s.id) })),
         ...(schedules.some(s => s.preset) ? ['divider' as const, ...schedules.filter(s => s.preset).map(s => ({
           label: <ServiceRow s={s} preset onRename={() => setRenaming(s.id)} onRemove={() => { setSchedules(all => all.filter(x => x.id !== s.id)); notify(`Deleted preset “${s.name}”`, { label: 'Undo', run: () => setSchedules(all => [...all, s]) }) }} />, onSelect: () => { add({ ...s, preset: false, id: uid(), name: `${s.name} · ${new Date().toLocaleDateString()}`, items: s.items.map(i => ({ ...i, id: uid() })) }); notify(`Opened preset “${s.name}”. Ready to present.`) },
         }))] : []),
         'divider',
-        { label: <><Icon name="plus" size={14} /> New empty service</>, onSelect: () => add({ id: uid(), name: uniqueName(`Service ${new Date().toLocaleDateString()}`, schedules), items: [] }) },
+        { label: <><Icon name="plus" size={14} /> New empty program</>, onSelect: () => add({ id: uid(), name: uniqueName(`Program ${new Date().toLocaleDateString()}`, schedules), items: [] }) },
         'divider',
-        { label: <><Icon name="bookmark" size={14} /> Save this service as a preset</>, onSelect: () => {
+        { label: <><Icon name="bookmark" size={14} /> Save this program as a preset</>, onSelect: () => {
           if (!current.items.length) return notify('Add items first, then save the routine as a preset')
           const id = uid()
           setSchedules(all => [...all, { ...current, id, preset: true, items: current.items.map(i => ({ ...i, id: uid() })) }])
           setRenaming(id) // name it right away; Enter keeps the suggested name
-          notify('Preset saved. Name it, then open it any week from Services.')
+          notify('Preset saved. Name it, then open it any week from Programs.')
         } },
-        { label: 'Duplicate this service', onSelect: () => add({ ...current, id: uid(), name: uniqueName(`${current.name} copy`, schedules), items: current.items.map(i => ({ ...i, id: uid() })) }) },
-        { label: 'Rename this service', onSelect: () => setRenaming(current.id) },
-        { label: 'Print this order of service', onSelect: () => window.print() },
-        { label: 'Save this service to a file', onSelect: () => download(`${current.name}.smartchurch.json`, JSON.stringify({ app: 'smart-church-service', ...current })) },
-        { label: 'Open a service from a file', onSelect: () => file.current?.click() },
+        { label: 'Duplicate this program', onSelect: () => add({ ...current, id: uid(), name: uniqueName(`${current.name} copy`, schedules), items: current.items.map(i => ({ ...i, id: uid() })) }) },
+        { label: 'Rename this program', onSelect: () => setRenaming(current.id) },
+        { label: 'Print this program', onSelect: () => window.print() },
+        { label: 'Save this program to a file', onSelect: () => download(`${current.name}.smartchurch.json`, JSON.stringify({ app: 'smart-church-service', ...current })) },
+        { label: 'Open a program from a file', onSelect: () => file.current?.click() },
         ...(schedules.length > 1 ? ['divider' as const, {
-          label: 'Delete this service', danger: true, onSelect: () => {
+          label: 'Delete this program', danger: true, onSelect: () => {
             const gone = current
             setSchedules(all => all.filter(s => s.id !== gone.id))
             setScheduleId(schedules.find(s => s.id !== gone.id)!.id)
@@ -582,9 +588,9 @@ function ScheduleMenu({ schedules, current, planId, setSchedules, setScheduleId,
         try {
           const data = JSON.parse((await e.target.files![0].text()))
           if (data.app !== 'smart-church-service' || !Array.isArray(data.items)) throw new Error()
-          add({ id: uid(), name: data.name || 'Imported service', items: data.items })
-          notify('Service imported. Media files come from this computer’s library.')
-        } catch { notify('That file isn’t a SMΛT Church service.') } finally { e.target.value = '' }
+          add({ id: uid(), name: data.name || 'Imported program', items: data.items })
+          notify('Program imported. Media files come from this computer’s library.')
+        } catch { notify('That file isn’t a SMΛT Church program.') } finally { e.target.value = '' }
         e.target.value = ''
       }} />
     </>
@@ -620,7 +626,7 @@ function ServiceList({ service, setService, selectedId, liveId, onSelect, notify
 }) {
   const [dragFrom, setDragFrom] = useState<number | null>(null)
   const [dropAt, setDropAt] = useState<number | null>(null) // insert position 0..length
-  if (!service.length) return <Empty title="No items yet" body="Tap + on anything in the Library, or open a preset from Services." />
+  if (!service.length) return <Empty title="No items yet" body="Tap + on anything in the Library, or open a preset from Programs." />
   const liveIndex = service.findIndex(i => i.id === liveId)
   const finish = () => { setDragFrom(null); setDropAt(null) }
   const drop = () => {
@@ -699,7 +705,7 @@ function StyleMenu({ themes, value, kind, isDefault, onMakeDefault, usage, onCha
 // ---------------- Slides ----------------
 
 function SlideGrid({ item, theme, liveIndex, previewIndex, onClick, onZoom, onRemove, onAdd }: { item: ServiceItem; theme: Theme; liveIndex: number; previewIndex: number; onClick: (i: number) => void; onZoom: (i: number, edit?: boolean) => void; onRemove: (i: number) => void; onAdd: () => void }) {
-  if (item.kind === 'header') return <Empty title="Section divider" body="A label that splits your service list into parts, like Worship or Sermon. It never shows on the screen, and stepping through skips it." />
+  if (item.kind === 'header') return <Empty title="Section divider" body="A label that splits your lineup into parts, like Worship or Sermon. It never shows on the screen, and stepping through skips it." />
   return (
     <div className="grid">
       {item.slides.map((s: Slide, i) => {
@@ -943,6 +949,11 @@ function Stream({ obs, notify }: { obs: ReturnType<typeof useObs>; notify: (m: s
 }
 
 /** "Service 12/27/2026", or "Service 12/27/2026 (2)" when that name is taken, so two services never look the same in the menu. */
+/** Names the app made up ("Service 12/27/2026", "Program 12/27/2026 (2)") rather than ones people typed. */
+const isDefaultName = (n: string) => /^(Service|Program) \d|^Sunday (Service|Program)$/.test(n)
+// Older copies named new ones "Service <date>"; the list calls them programs now.
+const programName = (n: string) => n.replace(/^Service (?=\d)/, 'Program ').replace(/^Sunday Service$/, 'Sunday Program')
+
 function uniqueName(base: string, all: Schedule[]) {
   let name = base, n = 2
   while (all.some(s => s.name === name)) name = `${base} (${n++})`
@@ -954,7 +965,7 @@ function ServiceRow({ s, preset, tag, onRename, onRemove }: { s: Schedule; prese
   return (
     <span className="svc-row">
       <Icon name={preset ? 'bookmark' : 'folder'} size={14} />
-      <span className="svc-row__name">{s.name}</span>
+      <span className="svc-row__name">{programName(s.name)}</span>
       <small>{preset ? 'Preset · ' : tag ? `${tag} · ` : ''}{n} item{n === 1 ? '' : 's'}</small>
       {onRename && <span role="button" tabIndex={-1} className="svc-row__x" aria-label={`Rename preset ${s.name}`} title="Rename" onClick={e => { e.stopPropagation(); onRename() }}><Icon name="pencil" size={14} /></span>}
       {onRemove && <span role="button" tabIndex={-1} className="svc-row__x" aria-label={`Delete preset ${s.name}`} onClick={e => { e.stopPropagation(); onRemove() }}><Icon name="trash" size={14} /></span>}
