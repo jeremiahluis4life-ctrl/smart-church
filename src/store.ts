@@ -138,7 +138,13 @@ export function useCamera(deviceId?: string) {
 // ---- Live state shared with Output / Stage / Lower-third / Remote windows ----
 
 export type Mode = 'normal' | 'black' | 'clear' | 'logo'
+/** A timer kept in a corner of the main screen over whatever is live. */
+export type Corner = { slide: Extract<Slide, { kind: 'countdown' | 'clock' }>; startedAt: number; place: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'; size: 's' | 'm' | 'l' }
+
 export type Live = {
+  corner?: Corner | null
+  /** 'stage': the projector shows live + next + clock, like the stage display. */
+  projectorLook?: 'slides' | 'stage'
   slide: Slide | null
   next: Slide | null
   /** The next item's own look; the stage falls back to the live one when an older sender omits it. */

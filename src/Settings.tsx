@@ -174,16 +174,18 @@ export function SettingsPanel({ settings, setSettings, usage, setUsage, setMedia
 
         {tab === 'connect' && (
           <Group title="Remote & OBS">
-            {server ? (
+            {server && (
               <>
                 <Row label="Remote PIN" hint="Phones and Stream Deck need this."><strong className="pin">{server.pin}</strong></Row>
                 <Row label="Phone remote" hint="Open on any phone on the church Wi-Fi." stack>{server.urls.map(u => <Copy key={u} text={`${u}/?view=remote`} notify={notify} />)}</Row>
-                <Row label="OBS lyrics overlay" hint="In OBS add a Browser Source with this address." stack><Copy text={`${server.urls[0]?.replace(/\/\/[^:]+/, '//localhost')}/?view=lower`} notify={notify} /></Row>
-                <Row label="Stream Deck / Companion" hint="HTTP GET; also prev, black, clear, logo." stack><Copy text={`/api/cmd/next?pin=${server.pin}`} notify={notify} /></Row>
               </>
-            ) : (
-              <p className="set-note">The Windows app turns on the phone remote and OBS overlay by itself (in a browser, start it with <code>npm start</code>). They run on the local network, no internet needed.</p>
             )}
+            {!server && <p className="set-note">OBS gets slides from the SMΛT Church Windows app, so keep the app open on this computer while you stream. These addresses work in OBS as soon as it is open.</p>}
+            {([['OBS full slides', 'output'], ['OBS lyrics overlay', 'lower'], ['OBS stage display', 'stage']] as const).map(([label, view]) => (
+              // The Windows app always serves on port 5174, so the address is the same with or without it open here.
+              <Row key={view} label={label} hint="In OBS: Sources › + › Browser, paste this, set 1920 × 1080." stack><Copy text={`${server?.urls[0]?.replace(/\/\/[^:]+/, '//localhost') ?? 'http://localhost:5174'}/?view=${view}`} notify={notify} /></Row>
+            ))}
+            {server && <Row label="Stream Deck / Companion" hint="HTTP GET; also prev, black, clear, logo." stack><Copy text={`/api/cmd/next?pin=${server.pin}`} notify={notify} /></Row>}
             <Row label="MIDI control" hint="C4 next · B3 back · C♯4 black · D4 clear · D♯4 logo">
               <Toggle label="MIDI control" checked={settings.midi} onChange={midi => set({ midi })} />
             </Row>

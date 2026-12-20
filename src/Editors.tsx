@@ -3,7 +3,7 @@ import { gradients, lyricsToSlides, motions, uid, type Background, type ServiceI
 import { BgLayer, Motion, Screen } from './Screen'
 import { BG_FX } from './motion'
 import type { MediaInfo } from './store'
-import { Dropdown, Seg } from './ui'
+import { Dropdown, EffectPicker, Seg } from './ui'
 
 export function SongEditor({ song, onDone }: { song: Song; onDone: (s?: Song) => void }) {
   const [d, setD] = useState(song)
@@ -179,6 +179,16 @@ export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList
                 <button className={`chip ${t.outline ? 'is-on' : ''}`} aria-pressed={t.outline} onClick={() => set({ outline: !t.outline })}><span className="fx-outline">Outline</span></button>
               </div>
             </Field>
+          </div>
+
+          <h4>Text effect</h4>
+          <p className="muted style-ed__hint">Plays as each slide comes on screen. Pick one to see it on the preview.</p>
+          <EffectPicker none value={t.fx} onChange={fx => set({ fx })} sample="Amazing grace" />
+          <div className="set-list">
+            <Field label="Repeat effect">
+              <fieldset className="fs-plain" disabled={!t.fx}><Seg label="Repeat effect" value={t.fxLoop ? 'repeat' : 'once'} onChange={v => set({ fxLoop: v === 'repeat' })} options={[{ value: 'once', label: 'Play once' }, { value: 'repeat', label: 'Repeat' }]} /></fieldset>
+            </Field>
+            {!t.fx && <p className="muted style-ed__hint">Pick an effect above to repeat it.</p>}
           </div>
         </div>
       </div>

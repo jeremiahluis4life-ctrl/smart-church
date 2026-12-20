@@ -33,6 +33,26 @@ type Look = TitleLook & { layout: TitleLayout }
 const PLACES = (['top', 'middle', 'bottom'] as const).flatMap(r => (['left', 'center', 'right'] as const).map(c => `${r}-${c}` as TitlePlace))
 const TEXT_COLORS = ['#ffffff', '#ffe08a', '#ffb37a', '#7dd3c8', '#9cc8ff', '#111111']
 
+/** The text effect strip: real moving samples, so you see each effect before picking it. `none` adds a No effect tile. */
+export function EffectPicker({ value, onChange, none, sample = 'He is risen' }: { value?: string; onChange: (id: string | undefined) => void; none?: boolean; sample?: string }) {
+  return (
+    <div className="mpick" role="radiogroup" aria-label="Text effect">
+      {none && (
+        <button type="button" role="radio" aria-checked={!value || value === 'none'} className="mpick__btn" onClick={() => onChange(undefined)}>
+          <span className="mpick__thumb mpick__thumb--none">{sample}</span>
+          <span className="mpick__name">No effect</span>
+        </button>
+      )}
+      {TEXT_FX.map(p => (
+        <button key={p.id} type="button" role="radio" aria-checked={p.id === value} className="mpick__btn" onClick={() => onChange(p.id)}>
+          <span className="mpick__thumb"><AnimatedText text={sample} fxId={p.id} size={12} loop /></span>
+          <span className="mpick__name">{p.name}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
 export function TitleStyle({ value, onChange }: { value: Look; onChange: (v: Look) => void }) {
   const strip = (label: string, items: { id: string; name: string }[], on: string | undefined, pick: (id: string) => void, thumb: (id: string) => ReactNode) => (
     <>
@@ -49,7 +69,8 @@ export function TitleStyle({ value, onChange }: { value: Look; onChange: (v: Loo
   )
   return (
     <>
-      {strip('Effect', TEXT_FX, value.fx, fx => onChange({ ...value, fx }), id => <AnimatedText text="He is risen" fxId={id} size={13} loop />)}
+      <span className="label">Effect</span>
+      <EffectPicker none value={value.fx} onChange={fx => onChange({ ...value, fx: fx ?? 'none' })} />
       {strip('Background', BG_FX, value.bgfx, bgfx => onChange({ ...value, bgfx }), id => <MotionBg bgId={id} />)}
       <span className="label">Layout</span>
       <Seg label="Layout" value={value.layout} onChange={layout => onChange({ ...value, layout })} options={[{ value: 'full', label: 'Full screen' }, { value: 'lower', label: 'Lower third' }]} />

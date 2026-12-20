@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { seedThemes, type Slide } from './data'
 import { Screen, TitleText } from './Screen'
 import { mmss, useLive, useNow } from './store'
@@ -8,31 +8,43 @@ const textOf = (s?: Slide | null) =>
   s?.kind === 'text' || s?.kind === 'title' ? s.text : s?.kind === 'media' ? s.text || `[${s.name}]` : s?.kind === 'countdown' ? s.label : s?.kind === 'camera' ? `[Camera: ${s.name}]` : s?.kind === 'web' ? `[Web: ${s.name}]` : s?.kind === 'clock' ? '[Clock]' : ''
 
 /** Projector: full-bleed slide, nothing else. Double-click for fullscreen. */
+/** Shown only where no slide has ever arrived, e.g. OBS loading the web version, which can't receive slides. */
+function NoFeed({ live }: { live: unknown }) {
+  const [late, setLate] = useState(false)
+  useEffect(() => { const t = setTimeout(() => setLate(true), 4000); return () => clearTimeout(t) }, [])
+  if (live || !late) return null
+  return <p className="nofeed">No slides are reaching this window. In OBS, use the Windows app’s address from Settings › Remote &amp; OBS, or add the projector window as a Window Capture.</p>
+}
+
 export function Output() {
   const live = useLive()
+  if (live?.projectorLook === 'stage') return <Stage onProjector />
   return (
     <div className="fullscreen" onDoubleClick={full}>
+      <NoFeed live={live} />
       <Screen slide={live?.slide ?? null} theme={live?.theme ?? seedThemes[0]} bg={live?.bg} mode={live?.mode} alert={live?.alert} alertStyle={live?.alertStyle} alertPlace={live?.alertPlace} alertSize={live?.alertSize}
-        startedAt={live?.startedAt} transition={live?.transition} video={live?.video} logoId={live?.logoId} logoPosition={live?.logoPosition} logoSize={live?.logoSize} videoControls={live?.videoControls} churchName={live?.churchName} />
+        startedAt={live?.startedAt} transition={live?.transition} video={live?.video} logoId={live?.logoId} logoPosition={live?.logoPosition} logoSize={live?.logoSize} videoControls={live?.videoControls} churchName={live?.churchName} corner={live?.corner} />
     </div>
   )
 }
 
 /** Stage / confidence monitor: now, next, clock, service timer and private messages. */
-export function Stage() {
+/** onProjector: the room sees it, so private stage messages and stage-only items stay off. */
+export function Stage({ onProjector }: { onProjector?: boolean }) {
   const live = useLive()
   const now = useNow()
   return (
     <div className="stage" onDoubleClick={full}>
+      <NoFeed live={live} />
       <header>
         <span>{live?.title}</span>
         <span className="stage__timer">{live?.serviceStart ? `Service ${mmss(now - live.serviceStart)}` : ''}</span>
         <time>{new Date(now).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
       </header>
-      {live?.stageMsg && <div className="stage__msg">{live.stageMsg}</div>}
+      {live?.stageMsg && !onProjector && <div className="stage__msg">{live.stageMsg}</div>}
       {/* The same picture the room sees, plus what's coming next. */}
       <div className="stage__screens">
-        {live?.stageSlide ? (
+        {live?.stageSlide && !onProjector ? (
           <>
             {/* Something sent to the stage only, e.g. a timer for the speaker; the room still sees the main screen. */}
             <figure className="stage__now">
@@ -48,7 +60,7 @@ export function Stage() {
           <>
             <figure className="stage__now">
               <Screen still slide={live?.slide ?? null} theme={live?.theme ?? seedThemes[0]} bg={live?.bg} mode={live?.mode} alert={live?.alert} alertStyle={live?.alertStyle} alertPlace={live?.alertPlace} alertSize={live?.alertSize}
-                startedAt={live?.startedAt} transition={live?.transition} video={{ playing: true, token: 0, ...live?.video, muted: true }} /* the projector carries the sound */ logoId={live?.logoId} logoPosition={live?.logoPosition} logoSize={live?.logoSize} videoControls={live?.videoControls} churchName={live?.churchName} />
+                startedAt={live?.startedAt} transition={live?.transition} video={{ playing: true, token: 0, ...live?.video, muted: !onProjector || !!live?.video?.muted }} /* the projector carries the sound */ logoId={live?.logoId} logoPosition={live?.logoPosition} logoSize={live?.logoSize} videoControls={live?.videoControls} churchName={live?.churchName} corner={live?.corner} />
               <figcaption>Live</figcaption>
             </figure>
             <figure className="stage__next">
@@ -71,6 +83,7 @@ export function Lower() {
   const text = slide?.kind === 'text' ? slide.text : ''
   return (
     <div className="lower">
+      <NoFeed live={live} />
       {text && <div className="lower__bar" key={text}><p>{text}</p>{slide?.kind === 'text' && slide.label && /\s[A-Z]{2,4}$/.test(slide.label) && <cite>{slide.label}</cite>}</div>}
       {slide?.kind === 'title' && slide.text.trim() && <div className={`lower__bar is-title tp-${slide.preset}`} key={slide.text + live?.startedAt}><TitleText slide={slide} /></div>}
       {live?.alert && live.mode !== 'black' && <div className="lower__alert">{live.alert}</div>}

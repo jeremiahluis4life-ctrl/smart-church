@@ -1,7 +1,7 @@
-import { AnimatedText, Background as MotionBg } from './motion'
+import { AnimatedText, Background as MotionBg, FxText } from './motion'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react'
 import { isScriptureLabel, TITLE_BG, youtubeEmbed, type Background, type LogoPosition, type Slide, type Theme, type Transition } from './data'
-import { mmss, useCamera, useMediaUrl, useNow, type Live, type Mode } from './store'
+import { mmss, useCamera, useMediaUrl, useNow, type Corner, type Live, type Mode } from './store'
 
 type Props = {
   slide: Slide | null
@@ -23,10 +23,11 @@ type Props = {
   small?: boolean
   /** Show a title's final frame, in the Plain look, with no motion (the stage display). */
   still?: boolean
+  corner?: Corner | null
 }
 
 /** One slide as the congregation sees it. Used for the projector, the monitors and every thumbnail. */
-export function Screen({ slide, theme, bg, mode = 'normal', alert, alertStyle = 'banner', alertPlace = 'bottom', alertSize = 'm', startedAt, transition = 'fade', video, logoId, logoPosition = 'top-right', logoSize = 100, videoControls = true, churchName = 'SMΛT Church', small, still }: Props) {
+export function Screen({ slide, theme, bg, mode = 'normal', alert, alertStyle = 'banner', alertPlace = 'bottom', alertSize = 'm', startedAt, transition = 'fade', video, logoId, logoPosition = 'top-right', logoSize = 100, videoControls = true, churchName = 'SMΛT Church', small, still, corner }: Props) {
   const clockish = slide?.kind === 'countdown' || slide?.kind === 'clock'
   const now = useNow(clockish && !small)
   // A corner logo is a watermark over the slide; only the large centre logo replaces it.
@@ -35,7 +36,7 @@ export function Screen({ slide, theme, bg, mode = 'normal', alert, alertStyle = 
   const logoUrl = useMediaUrl(mode === 'logo' ? logoId : undefined)
   const title = slide?.kind === 'title' ? (still && !slide.fx ? { ...slide, preset: 'plain' as const } : slide) : null
   // A title keeps one element while its words are edited (no replay per keystroke) and gets a new one on every take.
-  const textKey = title ? 't' + startedAt : slide?.kind === 'text' || slide?.kind === 'media' ? slide.text ?? slide.kind : slide?.kind
+  const textKey = title ? 't' + startedAt : slide?.kind === 'text' || slide?.kind === 'media' ? (slide.text ?? slide.kind) + (theme.fx ?? '') + (theme.fxLoop ? 'l' : '') : slide?.kind
   const titleBg = title && (still && (!bg || bg.type === 'motion') ? TITLE_BG.plain : bg ?? TITLE_BG[title.preset])
   // A lower-third title sits at the bottom, so a message banner moves up out of its way.
   const place = title?.layout === 'lower' ? 'top' : alertPlace
@@ -52,7 +53,7 @@ export function Screen({ slide, theme, bg, mode = 'normal', alert, alertStyle = 
         {slide?.kind === 'media' && slide.text && <p>{slide.text}</p>}
         {slide?.kind === 'text' && (
           <>
-            <p>{slide.text}</p>
+            <p>{theme.fx ? <FxText text={slide.text} fxId={theme.fx} loop={!!theme.fxLoop} /> : slide.text}</p>
             {isScriptureLabel(slide.label) && <cite>{slide.label}</cite>}
           </>
         )}
@@ -71,9 +72,20 @@ export function Screen({ slide, theme, bg, mode = 'normal', alert, alertStyle = 
       {mode === 'logo' && (
         <div className={`screen__logo logo--${logoPosition}`} style={{ '--ls': logoSize / 100 } as CSSProperties}>{logoUrl ? <img src={logoUrl} alt={churchName} /> : <><Mark /> {churchName}</>}</div>
       )}
+      {corner && mode === 'normal' && <CornerTimer corner={corner} />}
       {alert && mode !== 'black' && (
         <div className={`screen__alert alert--${alertStyle} alert--${place} alert--${alertSize}`}>{alertStyle === 'scroll' ? <span>{alert}</span> : alert}</div>
       )}
+    </div>
+  )
+}
+
+function CornerTimer({ corner }: { corner: Corner }) {
+  const now = useNow()
+  const s = corner.slide
+  return (
+    <div className={`screen__corner corner--${corner.place} corner--${corner.size}`} role="timer">
+      {s.kind === 'countdown' ? <>{s.label && <span>{s.label}</span>}<strong>{mmss(countdownLeft(s, corner.startedAt, now))}</strong></> : <strong>{new Date(now).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</strong>}
     </div>
   )
 }

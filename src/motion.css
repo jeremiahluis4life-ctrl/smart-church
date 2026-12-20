@@ -106,3 +106,12 @@
 .p-slides .screen .motion.is-paused span, .p-slides .screen .motion.is-paused::before, .p-slides .screen .motion.is-paused::after { animation-play-state: running !important; }
 /* A scrolling strip inside a fixed-height panel was squashed to a sliver: rows there take their full content height. */
 .lightbox__editor, .more { grid-auto-rows: max-content; }
+/* The stage's Next slide and the Live panel play motion like the real screen. */
+.stage .is-paused .ms-bg, .stage .is-paused .ms-bg *, .p-live .is-paused .ms-bg, .p-live .is-paused .ms-bg * { animation-play-state: running !important; }
+.ms-word { display: inline-block; white-space: nowrap; }
+.mpick__thumb--none { display: grid; place-items: center; font-weight: 700; font-size: 11px; color: #fff; }
+/* Effect samples: one short line with an ellipsis, so the motion is what you notice. */
+.mpick__thumb .ms-text { max-width: 88%; }
+.mpick__thumb .ms-line, .mpick__thumb--none { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 88%; }
+.mpick__thumb .ms-line { max-width: 100%; }
+.mpick__thumb .ms-line * { white-space: nowrap; }

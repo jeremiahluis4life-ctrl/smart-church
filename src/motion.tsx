@@ -60,16 +60,22 @@ export function textTiming(dur: number, loop: boolean, hold = 3, pause = 0.6) {
   return { total, inEnd: (dur / total) * 100, outStart: loop ? ((dur + hold) / total) * 100 : 100, iterations: loop ? 'infinite' : '1' }
 }
 
-function split(text: string, unit: Unit): string[][] {
-  const lines = text.split('\n')
-  if (unit === 'line' || unit === 'whole') return lines.map(l => [l])
-  return lines.map(l => unit === 'word' ? l.split(/(\s+)/).filter(Boolean) : [...l])
-}
 
 // Deterministic pseudo-random per index, so the same text always animates the same way.
 const rnd = (i: number, k: number) => Math.sin(i * 12.9898 + k * 78.233) * 0.5 * 2
 
 export function AnimatedText({ text, fxId, size, loop, tiny }: { text: string; fxId: string; size: number; loop: boolean; tiny?: boolean }) {
+  return (
+    <div className="ms-text" style={{ fontSize: tiny ? '26cqw' : `calc(${size}cqw * var(--fit, 1))` }}>
+      <FxText text={text} fxId={fxId} loop={loop} />
+    </div>
+  )
+}
+
+/** The animated words alone, in the surrounding text's own font, size and colour (song and scripture slides use it inside their paragraph). */
+export function FxText({ text, fxId, loop = false }: { text: string; fxId: string; loop?: boolean }) {
+  // A title set to No effect keeps its size, colour and place, just without motion.
+  if (fxId === 'none') return <>{(text || ' ').split('\n').map((l, i) => <span key={i} className="ms-line">{l}</span>)}</>
   const fx = TEXT_FX.find(f => f.id === fxId) ?? TEXT_FX[0]
   const t = textTiming(0.9, loop)
   const name = `tx-${fx.id}-${loop ? 'l' : 'o'}`
@@ -78,24 +84,31 @@ export function AnimatedText({ text, fxId, size, loop, tiny }: { text: string; f
     ? `@keyframes ${name}{0%{${fx.from}}${t.inEnd}%,${t.outStart}%{${shown}}100%{${fx.from}}}`
     : `@keyframes ${name}{0%{${fx.from}}100%{${shown}}}`
   let n = 0
+  // Long slides (a whole verse) still finish in about 1.5 s; short titles keep the 0.06 s step.
+  const count = fx.unit === 'char' ? text.replace(/\s/g, '').length : fx.unit === 'word' ? text.split(/\s+/).filter(Boolean).length : text.split('\n').length
+  const step = Math.min(0.06, 1.5 / Math.max(count, 1))
   const piece = (s: string, key: string, block: boolean) => {
     if (/^\s+$/.test(s)) return <span key={key}>{s}</span>
     const i = n++
     const style = { '--i': i, '--r': rnd(i, 1).toFixed(2), '--q': rnd(i, 2).toFixed(2), '--s': i % 2 ? 1 : -1, '--d': 1,
-      animation: `${name} ${t.total}s ${fx.steps ? 'steps(2,jump-none)' : fx.ease ?? EASE} ${i * 0.06}s ${t.iterations} both` } as CSSProperties
+      animation: `${name} ${t.total}s ${fx.steps ? 'steps(2,jump-none)' : fx.ease ?? EASE} ${(i * step).toFixed(3)}s ${t.iterations} both` } as CSSProperties
     const inner = fx.extra ? <span className={`ms-loop ms-${fx.extra}`} style={{ '--i': i } as CSSProperties}>{s}</span> : s
     return <span key={key} className={`ms-u ${block ? 'ms-block' : ''}`} style={style}>{inner}</span>
   }
+  const lines = (text || ' ').split('\n')
   return (
-    <div className="ms-text" style={{ fontSize: tiny ? '26cqw' : `calc(${size}cqw * var(--fit, 1))` }}>
+    <>
       <style>{kf}</style>
-      {split(text || ' ', fx.unit).map((parts, li, all) => (
-        <div key={li} className={`ms-line ${fx.unit === 'line' ? 'ms-clip' : ''}`}>
-          {parts.map((p, pi) => piece(p, `${li}-${pi}`, fx.unit === 'whole' || fx.unit === 'line'))}
-          {fx.id === 'type' && li === all.length - 1 && <span className="ms-caret" aria-hidden />}
-        </div>
+      {lines.map((line, li) => (
+        <span key={li} className={`ms-line ${fx.unit === 'line' ? 'ms-clip' : ''}`}>
+          {fx.unit === 'line' || fx.unit === 'whole' ? piece(line, `${li}`, true)
+            // Letters stay grouped by word, so a long line wraps between words, never inside one.
+            : line.split(/(\s+)/).filter(Boolean).map((w, wi) => fx.unit === 'word' || /^\s+$/.test(w) ? piece(w, `${li}-${wi}`, false)
+              : <span key={`${li}-${wi}`} className="ms-word">{[...w].map((c, ci) => piece(c, `${li}-${wi}-${ci}`, false))}</span>)}
+          {fx.id === 'type' && li === lines.length - 1 && <span className="ms-caret" aria-hidden />}
+        </span>
       ))}
-    </div>
+    </>
   )
 }
 

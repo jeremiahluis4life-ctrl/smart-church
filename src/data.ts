@@ -35,6 +35,10 @@ export type Theme = {
   outline: boolean
   dim: number // 0–0.7 black over the background, keeps text readable
   blur: number // px of background blur
+  /** Text effect played as each slide comes in (picked in the style editor). */
+  fx?: string
+  /** Repeat the text effect while the slide stays up, like a looping title. */
+  fxLoop?: boolean
 }
 
 export type Song = { id: string; title: string; author: string; lyrics: string; copyright?: string; ccli?: string; arrangement?: string; lines?: number }
