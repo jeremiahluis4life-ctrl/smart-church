@@ -316,7 +316,7 @@ export default function App() {
       </Panel>
 
       <Panel className="p-library" title="Library" resize={<Resizer side="right" label="Resize library" min={240} max={440} value={layout.lib} onChange={lib => setLayout(l => ({ ...l, lib }))} onReset={() => setLayout(l => ({ ...l, lib: LAYOUT.lib }))} />}>
-        <Library songs={songs} setSongs={setSongs} mediaList={mediaList} setMediaList={setMediaList} addItem={addItem} updateItem={plan ? (id, p) => setPlanItems(s => s.map(i => (i.id === id ? { ...i, ...p } : i))) : updateItem} hasItem={id => (plan ? plan.items : service).some(i => i.id === id)} showScripture={showScripture} notify={notify} settings={settings} onApplyBg={applyBg} onEditNew={() => setEditing('newSong')} />
+        <Library songs={songs} setSongs={setSongs} mediaList={mediaList} setMediaList={setMediaList} addItem={addItem} updateItem={plan ? (id, p) => setPlanItems(s => s.map(i => (i.id === id ? { ...i, ...p } : i))) : updateItem} hasItem={id => (plan ? plan.items : service).some(i => i.id === id)} isLive={id => !plan && liveAt?.itemId === id} showScripture={showScripture} notify={notify} settings={settings} onApplyBg={applyBg} onEditNew={() => setEditing('newSong')} />
       </Panel>
 
       <Panel className="p-slides" title={selected?.title ?? 'Slides'} aside={selected && !editing && selected.kind !== 'audio' && (

@@ -16,9 +16,11 @@ export type UpdateItem = (id: string, p: Partial<ServiceItem>) => void
 /** Puts a looked-up passage in the service and Preview; keep=false leaves it as a draft the next lookup replaces. */
 export type ShowScripture = (i: Pick<ServiceItem, 'title' | 'slides'>, keep: boolean) => void
 
-export function Library({ songs, setSongs, mediaList, setMediaList, addItem, updateItem, hasItem, showScripture, notify, settings, onApplyBg, onEditNew }: {
+export function Library({ songs, setSongs, mediaList, setMediaList, addItem, updateItem, hasItem, isLive, showScripture, notify, settings, onApplyBg, onEditNew }: {
   updateItem: UpdateItem
   hasItem: (id: string) => boolean
+  /** The item is on screen now, so new typing shouldn't change it. */
+  isLive: (id: string) => boolean
   showScripture: ShowScripture
   songs: Song[]
   setSongs: (f: (s: Song[]) => Song[]) => void
@@ -42,7 +44,7 @@ export function Library({ songs, setSongs, mediaList, setMediaList, addItem, upd
       </div>
       {tab === 'songs' && <Songs songs={songs} setSongs={setSongs} addItem={addItem} notify={notify} settings={settings} onEditNew={onEditNew} />}
       {tab === 'bible' && <Bible showScripture={showScripture} notify={notify} />}
-      {tab === 'titles' && <Titles addItem={addItem} updateItem={updateItem} hasItem={hasItem} />}
+      {tab === 'titles' && <Titles addItem={addItem} updateItem={updateItem} hasItem={hasItem} isLive={isLive} />}
       {tab === 'media' && <Media mediaList={mediaList} setMediaList={setMediaList} addItem={addItem} notify={notify} onApplyBg={onApplyBg} onBrowseOnline={() => setTab('backgrounds')} />}
       {tab === 'backgrounds' && <Backgrounds mediaList={mediaList} setMediaList={setMediaList} onApplyBg={onApplyBg} notify={notify} />}
       {tab === 'timers' && <Timers addItem={addItem} notify={notify} />}
@@ -873,16 +875,17 @@ function More({ addItem, notify }: { addItem: AddItem; notify: (m: string) => vo
 // ---------------- Titles ----------------
 const TITLE_IDEAS = ['Welcome', 'Opening Prayer', 'Offering', 'Communion', 'Benediction', 'Worship']
 
-function Titles({ addItem, updateItem, hasItem }: { addItem: AddItem; updateItem: UpdateItem; hasItem: (id: string) => boolean }) {
+function Titles({ addItem, updateItem, hasItem, isLive }: { addItem: AddItem; updateItem: UpdateItem; hasItem: (id: string) => boolean; isLive: (id: string) => boolean }) {
   const [text, setText] = useState('')
   const [look, setLook] = useSaved<TitleLook>('titleLook', { fx: 'word', bgfx: 'aurora' })
   const [layout, setLayout] = useSaved<TitleLayout>('titleLayout', 'full')
   // The title being worked on: the first letter typed (or a quick option) adds it to the service and shows it; every change after updates it in place.
   const [draftId, setDraftId] = useState<string | null>(null)
   const field = useRef<HTMLInputElement>(null)
-  const put = (t: string, l: TitleLook, lay: TitleLayout) => {
+  // fresh: a quick option always adds its own announcement; typing starts a new one once the current one is on screen.
+  const put = (t: string, l: TitleLook, lay: TitleLayout, fresh = false) => {
     const item = makeTitle(t.trim() || 'Opening Prayer', 'plain', lay, l)
-    if (draftId && hasItem(draftId)) updateItem(draftId, { title: item.title, slides: item.slides })
+    if (!fresh && draftId && hasItem(draftId) && !isLive(draftId)) updateItem(draftId, { title: item.title, slides: item.slides })
     else setDraftId(addItem(item))
   }
   return (
@@ -894,9 +897,9 @@ function Titles({ addItem, updateItem, hasItem }: { addItem: AddItem; updateItem
       setText('')
       field.current?.focus()
     }}>
-      <input ref={field} className="field" autoFocus maxLength={TITLE_MAX} value={text} onChange={e => { setText(e.target.value); if (e.target.value.trim()) put(e.target.value, look, layout) }} placeholder="Opening Prayer" aria-label="Announcement text" />
+      <input ref={field} className="field" autoFocus maxLength={TITLE_MAX} value={text} onChange={e => { setText(e.target.value); if (!e.target.value.trim()) setDraftId(null); else put(e.target.value, look, layout) }} placeholder="Opening Prayer" aria-label="Announcement text" />
       <div className="chips">
-        {TITLE_IDEAS.map(t => <button key={t} type="button" className="chip" onClick={() => { setText(t); put(t, look, layout); field.current?.focus() }}>{t}</button>)}
+        {TITLE_IDEAS.map(t => <button key={t} type="button" className="chip" onClick={() => { setText(t); put(t, look, layout, true); field.current?.focus() }}>{t}</button>)}
       </div>
       <TitleStyle value={{ ...look, layout }} onChange={({ layout: l, ...rest }) => { setLook(rest); setLayout(l); put(text, rest, l) }} />
     </form>
