@@ -356,7 +356,7 @@ export const formatDuration = (secs: number) => {
 /** How a kind of item is named in "Use for new …". */
 export const kindPlural: Record<ItemKind | 'hymn', string> = {
   song: 'songs', hymn: 'hymns', scripture: 'scripture', text: 'text slides', media: 'pictures and videos', pdf: 'PDF slides',
-  countdown: 'countdowns', clock: 'clocks', camera: 'cameras', web: 'web pages', header: 'sections', audio: 'audio', title: 'titles',
+  countdown: 'countdowns', clock: 'clocks', camera: 'cameras', web: 'web pages', header: 'sections', audio: 'audio', title: 'announcements',
 }
 export const setDefaultTheme = (s: Settings, k: ItemKind | 'hymn', id: string): Partial<Settings> =>
   k === 'song' ? { songTheme: id } : k === 'scripture' ? { scriptureTheme: id } : { themeFor: { ...s.themeFor, [k]: id } }

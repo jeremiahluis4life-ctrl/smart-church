@@ -81,8 +81,8 @@ export function Lightbox({ item, theme, index, liveIndex, live, startedAt, trans
           <aside className="lightbox__editor">
             {draft.kind === 'title' ? (
               <>
-                <span className="label">Title</span>
-                <input className="field" autoFocus maxLength={TITLE_MAX} value={draft.text} onChange={e => setDraft({ ...draft, text: e.target.value })} aria-label="Title text" placeholder="Opening Prayer"
+                <span className="label">Announcement</span>
+                <input className="field" autoFocus maxLength={TITLE_MAX} value={draft.text} onChange={e => setDraft({ ...draft, text: e.target.value })} aria-label="Announcement text" placeholder="Opening Prayer"
                   onKeyDown={e => { if (e.key === 'Enter' && draft.text.trim()) { onSave(index, { ...draft, text: draft.text.trim() }); setEditing(false) } }} />
                 <TitleStyle value={draft} onChange={v => { setDraft({ ...draft, ...v }); setStamp(Date.now()) }} />
                 <button className="btn btn--ghost" onClick={() => setStamp(Date.now())}><Icon name="replay" size={14} /> Replay</button>
@@ -119,7 +119,7 @@ export function Lightbox({ item, theme, index, liveIndex, live, startedAt, trans
           </div>
           <div className="lightbox__actions">
             {canEdit && !isTitle && <button className="btn btn--ghost" onClick={onStyle}><Icon name="text" size={14} /> Text style</button>}
-            {canEdit && <button className="btn btn--ghost" onClick={() => setEditing(true)}><Icon name="pencil" /> {isTitle ? 'Edit title' : 'Edit slide'}</button>}
+            {canEdit && <button className="btn btn--ghost" onClick={() => setEditing(true)}><Icon name="pencil" /> {isTitle ? 'Edit announcement' : 'Edit slide'}</button>}
             <button className="btn btn--live" onClick={() => onGoLive(index)}><Icon name="play" size={14} /> Go live</button>
           </div>
         </footer>

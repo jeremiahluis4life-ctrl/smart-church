@@ -324,7 +324,7 @@ export default function App() {
           {selected.kind !== 'title' && <StyleMenu themes={themes} value={selected.themeId} kind={kindPlural[kindKey(selected)]} isDefault={defaultTheme(settings, kindKey(selected)) === selected.themeId} onMakeDefault={() => { setSettings(s => ({ ...s, ...setDefaultTheme(s, kindKey(selected), selected.themeId) })); notify(`New ${kindPlural[kindKey(selected)]} will use “${themes.find(t => t.id === selected.themeId)?.name}”`) }} usage={id => service.filter(i => i.themeId === id && i.kind !== 'header').length} onChange={themeId => updateItem(selected.id, { themeId })} onEdit={() => setEditing('theme')} onNew={() => setEditing('newTheme')} />}
           {editingSong && <button className="btn btn--ghost btn--sm" onClick={() => setEditing('song')}>Edit lyrics</button>}
           {selected.kind === 'text' && <button className="btn btn--ghost btn--sm" onClick={() => setEditing('text')}>Edit text</button>}
-          {selected.kind === 'title' && <button className="btn btn--ghost btn--sm" onClick={() => setZoom({ itemId: selected.id, index: 0, edit: true })}>Edit title</button>}
+          {selected.kind === 'title' && <button className="btn btn--ghost btn--sm" onClick={() => setZoom({ itemId: selected.id, index: 0, edit: true })}>Edit announcement</button>}
           {(selected.slides[0]?.kind === 'countdown' || selected.slides[0]?.kind === 'clock') && (
             <button className="btn btn--ghost btn--sm" onClick={() => {
               const slide = selected.slides[0] as Corner['slide']
@@ -336,7 +336,7 @@ export default function App() {
         </>
       )}>
         {!selected ? (
-          <Empty title="Build your lineup" body="Add songs, scripture or titles from the Library to the Lineup."
+          <Empty title="Build your lineup" body="Add songs, scripture or announcements from the Library to the Lineup."
             action={<button className="btn btn--primary btn--sm narrow-only" onClick={() => setPane('library')}>Open the Library</button>} />
         ) : (editing === 'song' || editing === 'newSong') && editingSong ? (
           <SongEditor song={editingSong} onDone={song => {
@@ -406,8 +406,8 @@ export default function App() {
         {liveSlide?.kind === 'title' && (
           <div className="autonext" role="status">
             <Icon name="text" size={14} />
-            <span>{titleHidden ? 'Title hidden' : <>On screen: <b>{liveSlide.text}</b></>}</span>
-            <button className="btn btn--ghost btn--lg" onClick={() => setMode(titleHidden ? 'normal' : 'clear')}>{titleHidden ? 'Show title' : 'Clear title'}</button>
+            <span>{titleHidden ? 'Announcement hidden' : <>On screen: <b>{liveSlide.text}</b></>}</span>
+            <button className="btn btn--ghost btn--lg" onClick={() => setMode(titleHidden ? 'normal' : 'clear')}>{titleHidden ? 'Show announcement' : 'Clear announcement'}</button>
           </div>
         )}
         {autoNext && liveSlide?.kind === 'countdown' && <AutoNext slide={liveSlide} startedAt={startedAt} next={queuedItem ? (queuedItem.id === liveItem?.id ? 'the slide in Preview' : `“${queuedItem.title}”`) : nextItem?.id === liveItem?.id ? 'the next slide' : `“${nextItem?.title}”`} onStay={() => setStayAt(startedAt)} />}
@@ -613,7 +613,7 @@ function itemMeta(item: ServiceItem) {
     case 'media': return s0?.kind === 'media' && s0.type.startsWith('video') ? 'Video' : 'Image'
     case 'countdown': return 'Countdown'
     case 'clock': return 'Clock'
-    case 'title': return `Title${s0?.kind === 'title' ? ` · ${TEXT_FX.find(f => f.id === s0.fx)?.name ?? titlePresets.find(p => p.id === s0.preset)?.name}` : ''}`
+    case 'title': return `Announcement${s0?.kind === 'title' ? ` · ${TEXT_FX.find(f => f.id === s0.fx)?.name ?? titlePresets.find(p => p.id === s0.preset)?.name}` : ''}`
     case 'audio': return 'Audio · plays under slides'
     case 'web': return 'Web page'
     case 'camera': return 'Live camera'

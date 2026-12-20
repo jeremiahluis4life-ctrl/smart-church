@@ -36,7 +36,7 @@ export function Library({ songs, setSongs, mediaList, setMediaList, addItem, upd
       <div className="libtabs" role="tablist" aria-label="Library">
         {(['songs', 'bible', 'titles', 'media', 'timers', 'backgrounds', 'more'] as const).map(t => (
           <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'is-on' : ''} onClick={() => setTab(t)}>
-            {t[0].toUpperCase() + t.slice(1)}
+            {t === 'titles' ? 'Announce' : t[0].toUpperCase() + t.slice(1)}
           </button>
         ))}
       </div>
@@ -894,7 +894,7 @@ function Titles({ addItem, updateItem, hasItem }: { addItem: AddItem; updateItem
       setText('')
       field.current?.focus()
     }}>
-      <input ref={field} className="field" autoFocus maxLength={TITLE_MAX} value={text} onChange={e => { setText(e.target.value); if (e.target.value.trim()) put(e.target.value, look, layout) }} placeholder="Opening Prayer" aria-label="Title text" />
+      <input ref={field} className="field" autoFocus maxLength={TITLE_MAX} value={text} onChange={e => { setText(e.target.value); if (e.target.value.trim()) put(e.target.value, look, layout) }} placeholder="Opening Prayer" aria-label="Announcement text" />
       <div className="chips">
         {TITLE_IDEAS.map(t => <button key={t} type="button" className="chip" onClick={() => { setText(t); put(t, look, layout); field.current?.focus() }}>{t}</button>)}
       </div>
