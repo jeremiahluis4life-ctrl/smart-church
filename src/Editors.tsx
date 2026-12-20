@@ -196,9 +196,16 @@ export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList
       </div>
       <footer className="style-ed__foot">
         {/* One Save: this switch decides whether new items of this kind also get the style. */}
-        {defaultFor && (isDefault && t.id === themeId
-          ? <span className="muted style-ed__hint">New {defaultFor} use this style</span>
-          : <label className="style-ed__default"><Toggle checked={asDefault} onChange={setAsDefault} label={`Use for new ${defaultFor}`} /><span>Use for new {defaultFor}</span></label>)}
+        {defaultFor && (() => {
+          // Already the default: the switch stays visible, on and locked, so the choice is always in the same place.
+          const locked = !!isDefault && t.id === themeId
+          return (
+            <label className={`style-ed__default ${locked ? 'is-locked' : ''}`} title={locked ? `This is already the style new ${defaultFor} get` : undefined}>
+              <fieldset className="fs-plain" disabled={locked}><Toggle checked={locked || asDefault} onChange={setAsDefault} label={`Use for new ${defaultFor}`} /></fieldset>
+              <span>Use for new {defaultFor}</span>
+            </label>
+          )
+        })()}
         {!isNew && usedBy > 1 ? (
           <>
             <button className="btn btn--ghost btn--sm" onClick={() => save({ ...t, id: uid(), name: `${item.title} style` })} disabled={!t.name.trim()} title={`Make a copy just for “${item.title}”`}>Only this item</button>

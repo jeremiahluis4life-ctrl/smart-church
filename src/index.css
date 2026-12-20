@@ -1063,3 +1063,4 @@ video.bg__fit { background: #000; }
 .p-service .panel__head h2 { font-size: 12px; font-weight: 550; }
 .style-ed__default { display: inline-flex; align-items: center; gap: 8px; margin-right: auto; font-size: 13px; cursor: pointer; }
 .style-ed__foot > .style-ed__hint:first-child { margin-right: auto; }
+.style-ed__default.is-locked { cursor: default; } .style-ed__default .fs-plain:disabled { opacity: .6; }
