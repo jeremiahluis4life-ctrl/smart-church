@@ -3,7 +3,7 @@ import { gradients, lyricsToSlides, motions, uid, type Background, type ServiceI
 import { BgLayer, Motion, Screen } from './Screen'
 import { BG_FX } from './motion'
 import type { MediaInfo } from './store'
-import { Dropdown, EffectPicker, Seg } from './ui'
+import { Dropdown, EffectPicker, Seg, Toggle } from './ui'
 
 export function SongEditor({ song, onDone }: { song: Song; onDone: (s?: Song) => void }) {
   const [d, setD] = useState(song)
@@ -55,7 +55,7 @@ const colors = ['#ffffff', '#fff6e0', '#e6f2ff', '#1d1a14', '#ffd166']
 /** Matches the .size-* rules in index.css, so the slider starts where the old S/M/L/XL setting was. */
 const SIZE_CQW = { s: 3.6, m: 4.6, l: 5.6, xl: 6.8 } as const
 
-export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList, defaultFor, onSave, onSaveSlide, onDelete, onClose }: {
+export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList, defaultFor, isDefault, onSave, onSaveSlide, onDelete, onClose }: {
   /** Saves edited words on the previewed slide. */
   onSaveSlide: (index: number, slide: Slide) => void
   themes: Theme[]
@@ -67,6 +67,8 @@ export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList
   mediaList: MediaInfo[]
   /** e.g. "hymns": offers to save this look as the style new ones get. */
   defaultFor?: string
+  /** This style is already what new ones of this kind get. */
+  isDefault?: boolean
   onSave: (t: Theme, keepItemBg: boolean, asDefault?: boolean) => void
   onDelete: (id: string) => void
   onClose: () => void
@@ -78,6 +80,7 @@ export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList
   // An item can carry its own background (picked in the Backgrounds tab); it wins over the style's.
   const [keepItemBg, setKeepItemBg] = useState(!!item.bg)
   const [presetName, setPresetName] = useState<string | null>(null) // non-null while naming a new preset
+  const [asDefault, setAsDefault] = useState(false)
   const set = (p: Partial<Theme>) => setT(prev => ({ ...prev, ...p }))
   const isNew = !themes.some(x => x.id === t.id)
   const users = themes.length > 1 && !isNew
@@ -90,7 +93,7 @@ export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList
   const [words, setWords] = useState(() => wordsOf(first))
   const withWords = (s: Slide): Slide => (s.kind === 'countdown' ? { ...s, label: words } : s.kind === 'text' || s.kind === 'media' ? { ...s, text: words } : s)
   const sample = first ? withWords(first) : { kind: 'text' as const, text: 'Amazing grace! How sweet the sound\nThat saved a wretch like me!' }
-  const save = (theme: Theme, asDefault = false) => {
+  const save = (theme: Theme) => {
     if (first && words !== wordsOf(first) && (first.kind !== 'text' || words.trim())) onSaveSlide(firstIndex, withWords(first))
     onSave(theme, keepItemBg, asDefault)
   }
@@ -101,10 +104,9 @@ export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList
     <div className="style-ed">
       <header className="ed-bar">
         <input className="ed-bar__name" value={t.name} onChange={e => set({ name: e.target.value })} aria-label="Style name" placeholder="Style name" />
-        {presetName === null && (!isNew || defaultFor || (users && themes.length > 1)) && (
+        {presetName === null && (!isNew || (users && themes.length > 1)) && (
           <Dropdown align="right" label={<span className="sr-only">More style actions</span>} items={[
             ...(!isNew ? [{ label: 'Save as a new preset…', onSelect: () => setPresetName('') }] : []),
-            ...(defaultFor ? [{ label: `Save as default for ${defaultFor}`, onSelect: () => t.name.trim() && save(t, true) }] : []),
             ...(users && themes.length > 1 ? [{ label: 'Delete this style', danger: true, onSelect: () => onDelete(t.id) }] : []),
           ]} />
         )}
@@ -193,10 +195,12 @@ export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList
         </div>
       </div>
       <footer className="style-ed__foot">
+        {/* One Save: this switch decides whether new items of this kind also get the style. */}
+        {defaultFor && (isDefault && t.id === themeId
+          ? <span className="muted style-ed__hint">New {defaultFor} use this style</span>
+          : <label className="style-ed__default"><Toggle checked={asDefault} onChange={setAsDefault} label={`Use for new ${defaultFor}`} /><span>Use for new {defaultFor}</span></label>)}
         {!isNew && usedBy > 1 ? (
           <>
-            {/* A shared style: say plainly what Save touches, and offer the safe choice. */}
-            <span className="muted style-ed__hint">{usedBy} items use “{t.name}”</span>
             <button className="btn btn--ghost btn--sm" onClick={() => save({ ...t, id: uid(), name: `${item.title} style` })} disabled={!t.name.trim()} title={`Make a copy just for “${item.title}”`}>Only this item</button>
             <button className="btn btn--primary btn--sm" onClick={() => save(t)} disabled={!t.name.trim()}>Update all {usedBy}</button>
           </>

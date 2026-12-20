@@ -352,7 +352,7 @@ export default function App() {
             setEditing(null)
           }} />
         ) : editing === 'theme' || editing === 'newTheme' ? (
-          <ThemeEditor themes={themes} themeId={selected.themeId} item={selected} defaultFor={kindPlural[kindKey(selected)]} onSaveSlide={(i, slide) => saveSlide(selected, i, slide)} usedBy={service.filter(i => i.themeId === selected.themeId && i.kind !== 'header').length} startNew={editing === 'newTheme'} mediaList={mediaList} onClose={() => setEditing(null)}
+          <ThemeEditor themes={themes} themeId={selected.themeId} item={selected} defaultFor={kindPlural[kindKey(selected)]} isDefault={defaultTheme(settings, kindKey(selected)) === selected.themeId} onSaveSlide={(i, slide) => saveSlide(selected, i, slide)} usedBy={service.filter(i => i.themeId === selected.themeId && i.kind !== 'header').length} startNew={editing === 'newTheme'} mediaList={mediaList} onClose={() => setEditing(null)}
             onDelete={id => {
               setThemes(all => all.filter(t => t.id !== id))
               setSchedules(all => all.map(s => ({ ...s, items: s.items.map(i => (i.themeId === id ? { ...i, themeId: themes.find(t => t.id !== id)!.id } : i)) })))
@@ -678,6 +678,11 @@ function StyleMenu({ themes, value, kind, isDefault, onMakeDefault, usage, onCha
   const current = themes.find(t => t.id === value)
   return (
     <Dropdown align="right" wide label={<><span className="muted">Style</span> {current?.name ?? 'None'}</>} items={[
+      // Actions first, so they're there without scrolling past every style.
+      { label: <><Icon name="pencil" size={14} /> Edit “{current?.name}”…</>, onSelect: onEdit },
+      { label: <><Icon name="plus" size={14} /> New style…</>, onSelect: onNew },
+      ...(isDefault ? [] : [{ label: <><Icon name="check" size={14} /> Use “{current?.name}” for new {kind}</>, onSelect: onMakeDefault }]),
+      'divider' as const,
       ...themes.map(t => ({
         label: (
           <span className="style-row">
@@ -687,10 +692,6 @@ function StyleMenu({ themes, value, kind, isDefault, onMakeDefault, usage, onCha
         ),
         active: t.id === value, onSelect: () => onChange(t.id),
       })),
-      'divider' as const,
-      { label: <><Icon name="pencil" size={14} /> Edit “{current?.name}”…</>, onSelect: onEdit },
-      ...(isDefault ? [] : [{ label: <><Icon name="check" size={14} /> Use “{current?.name}” for new {kind}</>, onSelect: onMakeDefault }]),
-      { label: <><Icon name="plus" size={14} /> New style…</>, onSelect: onNew },
     ]} />
   )
 }
