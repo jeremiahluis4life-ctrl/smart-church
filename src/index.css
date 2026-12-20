@@ -1054,3 +1054,9 @@ video.bg__fit { background: #000; }
 .corner-ctl .chips { align-items: center; }
 .fs-plain { border: 0; margin: 0; padding: 0; min-width: 0; }
 .fs-plain:disabled { opacity: .4; }
+/* Service rows: same text size as the Library tabs, so the list reads as a compact lineup. */
+.service__title { font-size: 12px; font-weight: 550; line-height: 1.3; }
+.service__meta { font-size: 11px; }
+.service__btn { gap: 8px; padding: 6px 6px 6px 8px; }
+.service__icon { width: 26px; height: 26px; border-radius: 7px; }
+.service__icon svg { width: 14px; height: 14px; }

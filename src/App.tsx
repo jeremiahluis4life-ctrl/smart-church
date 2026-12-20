@@ -103,6 +103,8 @@ export default function App() {
   const upItem = queued ? queuedItem || undefined : nextItem
   const upSlide = queued ? slideAt(queued) : nextSlide
   const [corner, setCorner] = useSaved<Corner | null>('corner', null)
+  // Layers the projector draws over the live slide; the Live monitor and its expanded view both show them.
+  const onScreen = { mode, alert, alertStyle, alertPlace, alertSize, video: { ...video, muted: true }, logoId: settings.logoId, logoPosition: settings.logoPosition, logoSize: settings.logoSize, churchName: settings.churchName, corner }
   const [projectorLook, setProjectorLook] = useSaved<'slides' | 'stage'>('projectorLook', 'slides')
   const [stageAt, setStageAt] = useSaved<{ itemId: string; index: number; startedAt: number } | null>('stageAt', null)
   const stageItem = stageAt ? service.find(i => i.id === stageAt.itemId) : undefined
@@ -383,7 +385,7 @@ export default function App() {
         onStageFollow={() => setStageAt(null)}
         onStagePick={() => { if (!selected) return; setStageAt({ itemId: selected.id, index: previewAt?.itemId === selected.id ? previewAt.index : 0, startedAt: Date.now() }); notify(`Stage display shows “${selected.title}” only`) }} />} resize={<Resizer side="left" label="Resize live panel" min={330} max={600} value={layout.live} onChange={live => setLayout(l => ({ ...l, live }))} onReset={() => setLayout(l => ({ ...l, live: LAYOUT.live }))} />}>
         <div className="monitor">
-          <Screen slide={liveSlide?.kind === 'audio' ? null : liveSlide} theme={liveTheme} bg={liveBg} mode={mode} alert={alert} alertStyle={alertStyle} alertPlace={alertPlace} alertSize={alertSize} startedAt={startedAt} transition={settings.transition} video={{ ...video, muted: true }} logoId={settings.logoId} logoPosition={settings.logoPosition} logoSize={settings.logoSize} videoControls={settings.videoControls} churchName={settings.churchName} corner={corner} />
+          <Screen slide={liveSlide?.kind === 'audio' ? null : liveSlide} theme={liveTheme} bg={liveBg} startedAt={startedAt} transition={settings.transition} videoControls={settings.videoControls} {...onScreen} />
           {liveSlide && <span className="monitor__badge">Live</span>}
           {liveStale && liveAt && <button className="monitor__update" onClick={() => goLive(liveAt.itemId, Math.min(liveAt.index, (liveItem?.slides.length ?? 1) - 1))} title="The live item was changed. Send the changes to the screen.">Update live</button>}
           {liveAt && liveSlide && <button className="expand-btn" aria-label="Expand live slide" onClick={() => setZoom(liveAt)}><Icon name="expand" size={14} /></button>}
@@ -472,7 +474,7 @@ export default function App() {
         const item = service.find(i => i.id === zoom.itemId)
         return item && (
           <Lightbox key={item.id + (zoom.edit ? 'e' : '')} item={item} theme={themeOf(item)} index={Math.min(zoom.index, item.slides.length - 1)} startEditing={zoom.edit}
-            liveIndex={liveAt?.itemId === item.id ? liveAt.index : -1} startedAt={startedAt} transition={settings.transition}
+            liveIndex={liveAt?.itemId === item.id ? liveAt.index : -1} live={onScreen} startedAt={startedAt} transition={settings.transition}
             onIndex={index => setZoom({ itemId: item.id, index })} onClose={() => setZoom(null)}
             onGoLive={i => { goLive(item.id, i); setSelectedId(item.id) }}
             onSave={(i, slide) => saveSlide(item, i, slide)}

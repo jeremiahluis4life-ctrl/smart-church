@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ComponentProps } from 'react'
 import { isScriptureLabel, TITLE_MAX, type ServiceItem, type Slide, type Theme, type Transition } from './data'
 import { Icon } from './icons'
 import { Screen } from './Screen'
 import { TitleStyle } from './ui'
 
 /** Big view of one slide. Browse with ← →, send it live, or edit its text right here. */
-export function Lightbox({ item, theme, index, liveIndex, startedAt, transition, startEditing, onIndex, onClose, onGoLive, onSave, onStyle }: {
+export function Lightbox({ item, theme, index, liveIndex, live, startedAt, transition, startEditing, onIndex, onClose, onGoLive, onSave, onStyle }: {
+  /** What sits on top of the live slide on the projector (corner timer, messages, logo, black/clear), shown when this is the live slide. */
+  live?: Partial<ComponentProps<typeof Screen>>
   item: ServiceItem
   theme: Theme
   index: number
@@ -71,7 +73,7 @@ export function Lightbox({ item, theme, index, liveIndex, startedAt, transition,
       <div className={`lightbox__stage ${editing ? 'is-editing' : ''}`}>
         <button className="lightbox__nav" onClick={() => go(-1)} disabled={editing || index === 0} aria-label="Previous slide"><Icon name="chevronLeft" size={28} /></button>
         <div className="lightbox__screen">
-          <Screen slide={editing ? draft : slide} theme={theme} bg={item.bg} transition={editing ? 'cut' : transition} startedAt={index === liveIndex ? startedAt : shown?.kind === 'title' ? stamp : undefined} />
+          <Screen slide={editing ? draft : slide} theme={theme} bg={item.bg} transition={editing ? 'cut' : transition} startedAt={index === liveIndex ? startedAt : shown?.kind === 'title' ? stamp : undefined} {...(index === liveIndex && !editing ? live : undefined)} />
         </div>
         <button className="lightbox__nav" onClick={() => go(1)} disabled={editing || index === count - 1} aria-label="Next slide"><Icon name="chevronRight" size={28} /></button>
 
