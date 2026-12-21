@@ -72,7 +72,7 @@ export function useListener({ onVerse, onQuote, onAct, here, songs, onSong }: { 
     setError('')
     let stream: MediaStream
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: deviceId ? { exact: deviceId } : undefined, echoCancellation: false, noiseSuppression: true, autoGainControl: true } })
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: deviceId ? { exact: deviceId } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: true } })
     } catch {
       setStatus('error')
       return setError('The sound input could not be opened. Allow the microphone, or pick another input.')
@@ -81,6 +81,12 @@ export function useListener({ onVerse, onQuote, onAct, here, songs, onSong }: { 
     localStorage.setItem('sc1:listenUsed', '1')
     setStatus('listening')
     setReady(!(!!AI_URL && navigator.onLine) && modelReady)
+    // Without internet (and no offline model loaded yet) the card says so, and listening starts again by itself once it's back.
+    const OFFLINE = 'No internet. Check the connection; listening starts again on its own when it’s back.'
+    const onOffline = () => { if (!modelReady) setError(OFFLINE) }
+    const onOnline = () => { start(deviceId) }
+    window.addEventListener('offline', onOffline); window.addEventListener('online', onOnline)
+    if (!navigator.onLine) onOffline()
 
     // Gemini (through the SMΛT Church AI helper) hears far better than the small offline model, so it's used whenever
     // the helper is set up and the internet is on; the offline model is the backup.
@@ -89,8 +95,30 @@ export function useListener({ onVerse, onQuote, onAct, here, songs, onSong }: { 
     const ctx = new AudioContext({ sampleRate: RATE })
     ctx.resume().catch(() => {}) // browsers start audio paused until a click allows it
     const src = ctx.createMediaStreamSource(stream)
-    // shortcut: ScriptProcessor is deprecated but still everywhere and needs no extra file; move to an AudioWorklet if browsers drop it.
-    const node = ctx.createScriptProcessor(2048, 1, 1) // 128 ms pieces: Google asks for about 100 ms
+    // Audio is collected on the browser's audio thread, so a busy page (redrawing slides, new words) never drops pieces of speech.
+    // 128 ms pieces: Google asks for about 100 ms. ScriptProcessor is the fallback where worklets aren't available.
+    // It also levels the sound: a sermon played through speakers reaches a laptop mic about 10x too quiet, and the transcriber
+    // skips quiet stretches whole (sentences and the scriptures in them). A slow peak follower lifts it to a steady level, up to 20x.
+    const TAP = `registerProcessor('tap', class extends AudioWorkletProcessor { b = new Float32Array(2048); n = 0; lv = 0.02
+      process([i]) { const c = i[0]; if (!c) return true
+        let e = 0; for (let k = 0; k < c.length; k++) e += c[k] * c[k]
+        const r = Math.sqrt(e / c.length); this.lv = r > this.lv ? r : Math.max(0.005, this.lv * 0.9985)
+        const g = Math.min(20, Math.max(1, 0.25 / this.lv))
+        for (let k = 0; k < c.length; k++) { this.b[this.n++] = Math.max(-1, Math.min(1, c[k] * g)); if (this.n === 2048) { this.port.postMessage(this.b); this.b = new Float32Array(2048); this.n = 0 } }
+        return true } })`
+    let node: AudioNode
+    try {
+      const url = URL.createObjectURL(new Blob([TAP], { type: 'text/javascript' }))
+      await ctx.audioWorklet.addModule(url)
+      URL.revokeObjectURL(url)
+      const w = new AudioWorkletNode(ctx, 'tap')
+      w.port.onmessage = e => piece(e.data as Float32Array)
+      node = w
+    } catch {
+      const sp = ctx.createScriptProcessor(2048, 1, 1)
+      sp.onaudioprocess = e => piece(new Float32Array(e.inputBuffer.getChannelData(0)))
+      node = sp
+    }
     let buf: Float32Array[] = [], size = 0, quiet = 0, busy = cloud() || !modelReady, alive = true, nextId = 0
     let recent = '', sinceAi = 0, lastAi = 0, ahead = 0, sang = 0 // sang: when sung lyrics last matched a song // ahead: words of the sentence in progress already sent to the AI
     const quoted = new Set<string>() // a quote shows once a session, however often it's heard again
@@ -175,7 +203,8 @@ export function useListener({ onVerse, onQuote, onAct, here, songs, onSong }: { 
     // A whole chapter ("John 1") once the words have settled, since a verse may still follow it.
     const early = (t: string, settled = false) => {
       // …or as soon as the next word shows it isn't a verse number ("Psalm 23 says…", not "Psalm 23 verse…").
-      const r = findRefsAt(t).filter(x => x.ref.includes(':') || settled || /^[\s,.;!?]*(?!(?:\d|verses?\b|vs?\b|chapter|colon|and\b|to\b|through|thru|till|until)\b)[a-z]+\s/i.test(x.after)).at(-1)?.ref
+      const more = /^[\s,.;!?]*(?:\d|verses?\b|vs?\b|chapter|colon|and\b|to\b|through|thru|till|until)/i // a verse may still follow
+      const r = findRefsAt(t).filter(x => x.ref.includes(':') || (!more.test(x.after) && (settled || /^[\s,.;!?]*[a-z]+\s/i.test(x.after)))).at(-1)?.ref
       const now = current && `${current.book} ${current.ch}:${current.v}`
       if (!r || r === now || (!r.includes(':') && current && r === `${current.book} ${current.ch}`) || !fresh(`early ${r}`)) return
       const p = /^(.+?) (\d+)(?::(\d+))?/.exec(r)
@@ -231,8 +260,7 @@ export function useListener({ onVerse, onQuote, onAct, here, songs, onSong }: { 
     }
     if (cloud()) goLive()
 
-    node.onaudioprocess = e => {
-      const d = new Float32Array(e.inputBuffer.getChannelData(0))
+    function piece(d: Float32Array) {
       if (streaming) {
         send(d)
         let s = 0
@@ -284,7 +312,7 @@ export function useListener({ onVerse, onQuote, onAct, here, songs, onSong }: { 
       if (!alive) return
       if (m.type === 'loading') return
       if (m.type === 'ready') { busy = false; setReady(true); return flush() }
-      if (m.type === 'error') { busy = false; setStatus('error'); return setError('Speech recognition could not start. Check the internet for the first download, then try again.') }
+      if (m.type === 'error') { busy = false; return setError(OFFLINE) } // the offline model's first download needs the internet
       busy = false
       await heard(m.text)
       flush()
@@ -346,6 +374,7 @@ export function useListener({ onVerse, onQuote, onAct, here, songs, onSong }: { 
 
     stop.current = () => {
       alive = false
+      window.removeEventListener('offline', onOffline); window.removeEventListener('online', onOnline)
       node.disconnect(); src.disconnect()
       ctx.close().catch(() => {})
       stream.getTracks().forEach(t => t.stop())
