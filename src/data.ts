@@ -1,7 +1,7 @@
 // Types, seed content and pure helpers. Hymn texts and the KJV are public domain, bundled so the app works offline.
 
 export type Slide =
-  | { kind: 'text'; text: string; label?: string; footer?: string }
+  | { kind: 'text'; text: string; label?: string; footer?: string; /** who said a quote, shown under it */ cite?: string }
   | { kind: 'media'; mediaId: string; name: string; type: string; /** Words shown on top of the picture or video. */ text?: string }
   | { kind: 'countdown'; minutes?: number; seconds?: number; until?: string; label: string; /** Go to the next slide when it reaches zero. */ next?: boolean }
   | { kind: 'clock' }
@@ -68,6 +68,7 @@ export type Settings = {
   apiBibleKey?: string
   /** Titles and motion backgrounds stay still (for a projector computer that ignores the system setting). */
   reduceMotion?: boolean
+  listenLive?: boolean // Listen sends what it hears straight to Live
 }
 
 export const defaultSettings: Settings = {

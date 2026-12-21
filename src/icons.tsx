@@ -23,6 +23,7 @@ const paths = {
   folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   pause: 'M8 5v14M16 5v14',
   play: 'M7 5l12 7-12 7z',
+  mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3',
   grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
   message: 'M4 5h16v11H9l-5 4z',
   send: 'M4 12l16-8-6 16-2.5-6.5z',

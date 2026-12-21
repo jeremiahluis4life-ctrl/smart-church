@@ -1,0 +1,8 @@
+# The SMΛT Church AI helper: a free Cloudflare Worker that keeps the Gemini key off people's computers.
+# Deploy: npx wrangler deploy      Set the key once: npx wrangler secret put GEMINI_API_KEY
+name = "smart-church-ai"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+MODEL = "gemini-flash-lite-latest"

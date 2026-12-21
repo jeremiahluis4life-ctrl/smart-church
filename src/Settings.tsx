@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { uid, type Settings, type Theme } from './data'
-import { blobToDataUrl, download, media, progress, savedKeys, useMediaUrl, type MediaInfo } from './store'
+import { blobToDataUrl, download, useSaved, media, progress, savedKeys, useMediaUrl, type MediaInfo } from './store'
 import { Icon, type IconName } from './icons'
 import { Seg, Select, Toggle } from './ui'
 
@@ -149,6 +149,12 @@ export function SettingsPanel({ settings, setSettings, usage, setUsage, setMedia
             <Row label="Preview before live" hint="Clicking a slide previews it; press Enter to send it live.">
               <Toggle label="Preview before live" checked={settings.previewFirst} onChange={previewFirst => set({ previewFirst })} />
             </Row>
+            <Row label="AI input" hint="The microphone or sound desk the AI listens to.">
+              <ListenInput />
+            </Row>
+            <Row label="AI goes live" hint="When the AI hears a verse or a quote, it shows it on the screen at once instead of waiting in Preview.">
+              <Toggle label="AI goes live" checked={!!settings.listenLive} onChange={listenLive => set({ listenLive })} />
+            </Row>
           </Group>
         )}
 
@@ -275,4 +281,11 @@ function LogoPreview({ id, name }: { id?: string; name: string }) {
       {id && url ? <img src={url} alt="Church logo" /> : <span>{name || 'SMΛT Church'}</span>}
     </div>
   )
+}
+
+function ListenInput() {
+  const [input, setInput] = useSaved('listenInput', '')
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
+  useEffect(() => { navigator.mediaDevices?.enumerateDevices().then(d => setDevices(d.filter(x => x.kind === 'audioinput' && x.deviceId && x.deviceId !== 'default'))).catch(() => {}) }, [])
+  return <Select label="AI input" value={input} onChange={setInput} options={[{ value: '', label: 'Default input' }, ...devices.map((d, i) => ({ value: d.deviceId, label: d.label || `Sound input ${i + 1}` }))]} />
 }

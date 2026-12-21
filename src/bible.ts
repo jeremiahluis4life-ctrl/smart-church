@@ -53,6 +53,7 @@ export function parseRef(query: string): Ref | null {
 /** Chapter verses → slides, perSlide verses grouped. */
 export function passage(ref: Ref, verses: string[], code: string, perSlide = 1) {
   // Paraphrases like The Message group verses: the text sits on the first one and the rest are empty.
+  if (ref.from && ref.from > verses.length) return null // past the end of the chapter: never show the last verse instead
   let from = ref.from ?? 1
   while (from > 1 && !verses[from - 1]) from-- // 3:17 inside a 16–18 group starts at 16
   const to = Math.min(ref.to ?? (ref.from ? ref.from : verses.length), verses.length)

@@ -54,7 +54,7 @@ export function Screen({ slide, theme, bg, mode = 'normal', alert, alertStyle = 
         {slide?.kind === 'text' && (
           <>
             <p>{theme.fx ? <FxText text={slide.text} fxId={theme.fx} loop={!!theme.fxLoop} /> : slide.text}</p>
-            {isScriptureLabel(slide.label) && <cite>{slide.label}</cite>}
+            {slide.cite ? <cite>{slide.cite}</cite> : isScriptureLabel(slide.label) && <cite>{slide.label}</cite>}
           </>
         )}
         {slide?.kind === 'countdown' && (

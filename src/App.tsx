@@ -1,6 +1,6 @@
 import { TEXT_FX } from './motion'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { defaultSettings, defaultTheme, kindPlural, setDefaultTheme, describeTheme, sectionTone, seedSongs, seedThemes, songSlides, THEME_RENAMES, THEMES_RETIRED, uid, isScriptureLabel, titlePresets, type Background, type Schedule, type ServiceItem, type Settings, type Slide, type Song, type Theme } from './data'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { defaultSettings, defaultTheme, kindPlural, setDefaultTheme, describeTheme, sectionTone, seedSongs, seedThemes, songSlides, lyricsToSlides, THEME_RENAMES, THEMES_RETIRED, uid, isScriptureLabel, titlePresets, type Background, type Schedule, type ServiceItem, type Settings, type Slide, type Song, type Theme } from './data'
 import { SongEditor, TextEditor, ThemeEditor } from './Editors'
 import { hymns } from './hymns'
 import { Library, type AddItem, type ShowScripture } from './Library'
@@ -10,6 +10,10 @@ import { SettingsPanel, type Usage } from './Settings'
 import { autoDimFor, download, media, mmss, publishLive, useMediaUrl, useNow, useOnline, usePresenter, useRemoteCommands, useSaved, type Corner, type Live, type MediaInfo, type Mode } from './store'
 import { Icon, type IconName } from './icons'
 import { Lightbox } from './Lightbox'
+import { ListenPanel } from './Listen'
+import type { Hymn } from './hymns'
+import { AI_URL, currentTranslation, useListener, warmUp } from './listening'
+import { BOOKS, CHAPTERS, chapter as chapterVerses, lookup, parseRef } from './bible'
 import { Dropdown, Preloader, ProgressBar, Resizer, Seg, Sheet, useToast } from './ui'
 
 type Pane = 'library' | 'service' | 'slides' | 'live'
@@ -184,16 +188,109 @@ export default function App() {
     notify(`Added “${item.title}”`)
     return full.id
   }
-  const showScripture: ShowScripture = ({ title, slides }, keep) => {
-    if (plan) { if (keep) addItem({ kind: 'scripture', title, slides, themeId: settings.scriptureTheme }); return } // no live preview while planning
-    const draft = service.find(i => i.draft)
+  const showScripture = ({ title, slides, kind = 'scripture' }: Parameters<ShowScripture>[0], keep: boolean, into?: string) => {
+    if (plan) { if (keep) addItem({ kind, title, slides, themeId: settings.scriptureTheme }); return } // no live preview while planning
+    const draft = service.find(i => (into ? i.id === into : i.draft))
     const id = draft?.id ?? uid()
     const themeId = themes.some(t => t.id === settings.scriptureTheme) ? settings.scriptureTheme : themes[0].id
-    setService(s => [...s.filter(i => i.id !== id), { ...(draft ?? { id, kind: 'scripture', themeId }), title, slides, draft: !keep }]) // newest lookup sits at the end
+    setService(s => [...s.filter(i => i.id !== id), { ...(draft ?? { id, themeId }), kind, title, slides, draft: !keep }]) // newest lookup sits at the end
     setSelectedId(id)
     setPreviewAt({ itemId: id, index: 0 })
     if (keep) notify(`Added “${title}”`)
+    return id
   }
+  // What Listen last showed: "next verse" in the same chapter updates that slide instead of adding another.
+  const heardItem = useRef<{ id: string; chapter: string }>(undefined)
+  const [goLiveSoon, setGoLiveSoon] = useState<string | { id: string; index: number }>()
+  useEffect(() => { const g = typeof goLiveSoon === 'string' ? { id: goLiveSoon, index: 0 } : goLiveSoon; if (g && service.some(i => i.id === g.id)) { goLive(g.id, g.index); setGoLiveSoon(undefined) } }, [service, goLiveSoon]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Live listening puts spotted verses and quotes in Preview, ready to take live.
+  // Once Listen has been used, load the speech model quietly after startup so pressing Listen is instant.
+  useEffect(() => { if (localStorage.getItem('sc1:listenUsed') && !AI_URL) { const t = setTimeout(warmUp, 4000); return () => clearTimeout(t) } }, [])
+  // Everything the AI can follow while the church sings: your songs, plus hymnal hymns not yet among them.
+  const [hymnal, setHymnal] = useState<Hymn[]>([])
+  const singable = useMemo(() => {
+    const mine = new Set(songs.map(s => s.title.toLowerCase()))
+    return [
+      ...songs.map(s => ({ key: s.id, slides: songSlides(s, { copyright: 'none', ccliLicense: '' }).map(x => (x.kind === 'text' ? x.text : '')) })),
+      ...hymnal.filter(h => !mine.has(h.title.toLowerCase())).map(h => ({ key: `hymn:${h.title}`, slides: lyricsToSlides(h.lyrics, { arrangement: h.arrangement }).map(x => (x.kind === 'text' ? x.text : '')) })),
+    ]
+  }, [songs, hymnal])
+  const listener = useListener({
+    songs: () => singable,
+    onSong: (key, index) => {
+      let id = service.find(i => i.kind === 'song' && (i.songId === key || (key.startsWith('hymn:') && i.title === key.slice(5))))?.id
+      if (!id) {
+        let song = songs.find(s => s.id === key)
+        if (!song) {
+          const h = hymnal.find(x => `hymn:${x.title}` === key)
+          if (!h) return
+          song = { id: uid(), title: h.title, author: h.author, lyrics: h.lyrics, arrangement: h.arrangement, copyright: 'Public Domain' }
+          const add = song
+          setSongs(all => [add, ...all])
+        }
+        id = addItem({ kind: 'song', songId: song.id, title: song.title, slides: songSlides(song, settings), themeId: settings.songTheme })
+        if (!id) return
+      }
+      setSelectedId(id)
+      setPreviewAt({ itemId: id, index })
+      if (settings.listenLive) setGoLiveSoon({ id, index })
+    },
+    onVerse: async ref => {
+      // Inside the passage already up (a whole chapter, say): move the highlight to that verse instead of replacing it.
+      const p = /^(.+?) (\d+):(\d+)/.exec(ref)
+      const host = [previewAt?.itemId, liveAt?.itemId].map(id => service.find(i => i.id === id)).find(i => i && p && verseSlide(i, p[1], +p[2], +p[3]) >= 0)
+      if (host && p) {
+        const at = verseSlide(host, p[1], +p[2], +p[3])
+        setSelectedId(host.id)
+        setPreviewAt({ itemId: host.id, index: at })
+        if (settings.listenLive) goLive(host.id, at)
+        heardItem.current = { id: host.id, chapter: `${p[1]} ${p[2]}` }
+        return notify(settings.listenLive ? `Heard ${ref}, it’s live` : `Heard ${ref}, it’s in Preview`)
+      }
+      const tr = await currentTranslation()
+      let per = 1
+      try { per = JSON.parse(localStorage.getItem('sc1:versesPerSlide') ?? '1') } catch {}
+      const r = await lookup(ref, tr, per)
+      if (!r) {
+        // Asked for a chapter or verse past the end: say where it ends, and leave the screen as it is.
+        const want = parseRef(ref)
+        if (!want) return
+        const last = CHAPTERS[BOOKS.indexOf(want.book)]
+        const verses = want.chapter <= last ? await chapterVerses(tr.id, want.book.id, want.chapter) : null
+        const note = want.chapter > last ? `${want.book.name} has ${last} chapters, there’s no chapter ${want.chapter}`
+          : verses && want.from && want.from > verses.length ? `${want.book.name} ${want.chapter} ends at verse ${verses.length}, there’s no verse ${want.from}` : ''
+        if (note) {
+          notify(note)
+          // Also on the projector for 4 s, so the preacher sees it too; a church message already showing is left alone.
+          const msg = note.replace(', there’s', '. There’s')
+          if (!alert) { setAlert(msg); setTimeout(() => setAlert(a => (a === msg ? '' : a)), 4000) }
+        }
+        return note ? (want.chapter > last ? `Only ${last} chapters` : `Ends at verse ${verses!.length}`) : undefined
+      }
+      const chapter = ref.replace(/:.*/, '')
+      const into = heardItem.current?.chapter === chapter && service.some(i => i.id === heardItem.current!.id) ? heardItem.current.id : undefined
+      const id = showScripture({ title: `${r.title} ${tr.code}`, slides: r.slides }, false, into)
+      if (!id) return
+      heardItem.current = { id, chapter }
+      if (settings.listenLive) setGoLiveSoon(id)
+      notify(settings.listenLive ? `Heard ${r.title}, it’s live` : `Heard ${r.title}, it’s in Preview`)
+    },
+    here: () => {
+      const s = slideAt(previewAt) ?? slideAt(liveAt)
+      return s?.kind === 'text' && s.label ? /^(.+? \d+:\d+)/.exec(s.label)?.[1] : undefined
+    },
+    onAct: a => {
+      if (a === 'clear') { setMode('clear'); return notify('Heard “clear”, the screen is clear') }
+      const id = heardItem.current?.id
+      if (id && service.some(i => i.id === id)) { goLive(id, previewAt?.itemId === id ? previewAt.index : 0); notify('Heard “show”, it’s live') }
+    },
+    onQuote: q => {
+      const id = showScripture({ kind: 'text', title: `Quote · ${q.author}`, slides: [{ kind: 'text', text: `“${q.text.replace(/^["“]|["”]$/g, '')}”`, cite: `${q.author}${q.source ? `, ${q.source}` : ''}` }] }, false)
+      if (id && settings.listenLive) setGoLiveSoon(id)
+      notify(settings.listenLive ? `Heard a quote by ${q.author}, it’s live` : `Heard a quote by ${q.author}, it’s in Preview`)
+    },
+  })
+  useEffect(() => { if (listener.status !== 'off' && !hymnal.length) import('./hymns').then(m => setHymnal(m.hymns)) }, [listener.status, hymnal.length])
   const updateItem = (id: string, p: Partial<ServiceItem>) => setService(s => s.map(i => (i.id === id ? { ...i, ...p } : i)))
   // Text items are rebuilt from `source` when edited as a whole, so keep it in step.
   const setSlides = (item: ServiceItem, slides: Slide[]) => {
@@ -275,6 +372,7 @@ export default function App() {
   return (
     <div className="app" data-pane={pane} style={{ '--w-lib': `${layout.lib}px`, '--w-svc': `${layout.svc}px`, '--w-live': `${layout.live}px` } as React.CSSProperties}>
       <Preloader steps={[true, fontsReady, mediaReady]} />
+      {listener.status !== 'off' && <ListenPanel listener={listener} />}
       <header className="topbar">
         <a className="brand" href="https://jeremiahluis4life-ctrl.github.io/smart-church/" target="_blank" rel="noopener" title="SMΛT Church website"><Mark /> SMΛT Church</a>
         <div className="topbar__status">
@@ -282,6 +380,7 @@ export default function App() {
           {obs.streaming && <OnAir since={obs.streamSince} />}
           {obs.recording && <span className="pill pill--live">● Rec</span>}
           {mode !== 'normal' && <span className="pill pill--warn">Screen: {mode}</span>}
+          <button className={`btn btn--ghost btn--sm ${listener.status === 'listening' ? 'is-listening' : ''}`} onClick={() => (listener.status === 'off' || listener.status === 'error' ? listener.start(JSON.parse(localStorage.getItem('sc1:listenInput') ?? '""') || undefined) : listener.stop())} aria-pressed={listener.status !== 'off'} aria-label={listener.status === 'off' ? 'Start AI listening' : 'Stop AI listening'}><Icon name="mic" size={14} /> AI</button>
           <button className="btn btn--ghost btn--sm" onClick={() => setSheet(true)}><Icon name="settings" size={14} /> Settings</button>
         </div>
         <ProgressBar />
@@ -705,9 +804,12 @@ function StyleMenu({ themes, value, kind, isDefault, onMakeDefault, usage, onCha
 // ---------------- Slides ----------------
 
 function SlideGrid({ item, theme, liveIndex, previewIndex, onClick, onZoom, onRemove, onAdd }: { item: ServiceItem; theme: Theme; liveIndex: number; previewIndex: number; onClick: (i: number) => void; onZoom: (i: number, edit?: boolean) => void; onRemove: (i: number) => void; onAdd: () => void }) {
+  const grid = useRef<HTMLDivElement>(null)
+  // Keep the highlighted slide in view, so a voice "verse 7" in a long chapter shows where it went.
+  useEffect(() => { grid.current?.querySelector('.is-preview, .is-live')?.scrollIntoView({ block: 'nearest', behavior: document.documentElement.dataset.motion === 'reduced' ? 'auto' : 'smooth' }) }, [previewIndex, liveIndex, item.id])
   if (item.kind === 'header') return <Empty title="Section divider" body="A label that splits your lineup into parts, like Worship or Sermon. It never shows on the screen, and stepping through skips it." />
   return (
-    <div className="grid">
+    <div className="grid" ref={grid}>
       {item.slides.map((s: Slide, i) => {
         const label = s.kind === 'text' && s.label && !isScriptureLabel(s.label) ? s.label : ''
         return (
@@ -971,4 +1073,12 @@ function ServiceRow({ s, preset, tag, onRename, onRemove }: { s: Schedule; prese
       {onRemove && <span role="button" tabIndex={-1} className="svc-row__x" aria-label={`Delete preset ${s.name}`} onClick={e => { e.stopPropagation(); onRemove() }}><Icon name="trash" size={14} /></span>}
     </span>
   )
+}
+
+/** Which slide of a scripture item holds this verse ("Ephesians 2:7" in a chapter of single or grouped verses), or -1. */
+function verseSlide(item: ServiceItem, book: string, ch: number, v: number) {
+  return item.slides.findIndex(s => {
+    const m = s.kind === 'text' && s.label ? /^(.+?) (\d+):(\d+)(?:–(\d+))?/.exec(s.label) : null
+    return !!m && m[1] === book && +m[2] === ch && v >= +m[3] && v <= +(m[4] ?? m[3])
+  })
 }

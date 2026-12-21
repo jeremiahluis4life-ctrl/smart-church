@@ -14,7 +14,7 @@ type Tab = 'songs' | 'bible' | 'titles' | 'media' | 'backgrounds' | 'timers' | '
 export type AddItem = (i: Omit<ServiceItem, 'id' | 'themeId'> & { themeId?: string }) => string
 export type UpdateItem = (id: string, p: Partial<ServiceItem>) => void
 /** Puts a looked-up passage in the service and Preview; keep=false leaves it as a draft the next lookup replaces. */
-export type ShowScripture = (i: Pick<ServiceItem, 'title' | 'slides'>, keep: boolean) => void
+export type ShowScripture = (i: Pick<ServiceItem, 'title' | 'slides'> & { kind?: ServiceItem['kind'] }, keep: boolean) => void
 
 export function Library({ songs, setSongs, mediaList, setMediaList, addItem, updateItem, hasItem, isLive, showScripture, notify, settings, onApplyBg, onEditNew }: {
   updateItem: UpdateItem

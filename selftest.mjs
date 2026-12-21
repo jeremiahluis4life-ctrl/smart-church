@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { makeTitle, TITLE_BG, TITLE_MAX, titlePresets, describeTheme, youtubeEmbed, formatDuration, importSongText, linesToText, lyricsToSlides, maskDuration, parseDuration, seedSongs, songSlides } from './src/data.ts'
 import { apiVerses, BOOKS, CHAPTERS, findBooks, parseRef, passage, searchIn } from './src/bible.ts'
 import { importBible } from './src/bibleImport.ts'
+import { findMove, findQuoted, findRefs, findSong } from './src/spot.ts'
 
 const grace = seedSongs[0].lyrics
 assert.equal(lyricsToSlides(grace).length, 4)
@@ -108,6 +109,27 @@ assert.match(youtubeEmbed('https://www.youtube.com/channel/UCabcdefghijklmnopqrs
   assert.equal(makeTitle('x'.repeat(90), 'plain', 'full').title.length, TITLE_MAX)
   assert.ok(titlePresets.every(p => TITLE_BG[p.id]), 'a background for every preset')
 }
+// Live listening: spoken references and quoted verses
+assert.deepEqual(findRefs('Turn with me to John chapter three verse sixteen'), ['John 3:16'])
+assert.deepEqual(findRefs('John three sixteen to eighteen'), ['John 3:16-18'])
+assert.deepEqual(findRefs('Second Timothy 2:15 and Psalm chapter 23'), ['2 Timothy 2:15', 'Psalm 23'])
+assert.deepEqual(findRefs('I will mark 5 people'), [], 'a bare everyday name and number is ordinary speech')
+assert.deepEqual(findRefs('Open John 3.'), ['John 3'], 'asked for, a bare chapter counts')
+assert.deepEqual(findRefs('Let us turn to Mark 5'), ['Mark 5'])
+assert.deepEqual(findRefs('open your Bibles to Genesis 2'), ['Genesis 2'])
+assert.deepEqual(findMove('go to the next verse'), { step: 1 })
+assert.deepEqual(findMove('now verse four'), { verse: 4, to: undefined })
+assert.deepEqual(findMove('read verses 4 to 6'), { verse: 4, to: 6 })
+assert.equal(findMove('let us pray'), undefined)
+assert.deepEqual(findMove('Next.'), { step: 1 })
+assert.deepEqual(findMove('Okay, go back please'), { step: -1 })
+assert.deepEqual(findMove('go forward'), { step: 1 })
+assert.deepEqual(findMove('next chapter'), { chapterStep: 1 })
+assert.deepEqual(findMove('clear the screen'), { act: 'clear' })
+assert.equal(findMove('next Sunday we will have a special service for the youth'), undefined)
+assert.deepEqual(findRefs('turn to root chapter 1 verse 16'), ['Ruth 1:16'])
+assert.equal(findQuoted('for God so loved the world that he gave his only begotten son', kjv), 'John 3:16')
+assert.equal(findQuoted('we are going to the house of the people today', kjv), null)
 console.log('ok')
 
 // Hymnal: every hymn parses into slides, and a chorus repeats after each verse.
@@ -147,3 +169,13 @@ console.log('hymnal ok')
   reader.cancel(); srv.close()
   console.log('relay ok')
 }
+
+{ const { parseRef, passage } = await import('./src/bible.ts'); const v = Array.from({ length: 33 }, (_, i) => `v${i + 1}`)
+  assert.equal(passage(parseRef('Proverbs 1:35'), v, 'KJV'), null, 'a verse past the end shows nothing')
+  assert.equal(passage(parseRef('Proverbs 1:33'), v, 'KJV').slides.length, 1) }
+
+{ const grace = [{ key: 'ag', slides: ['Amazing grace! How sweet the sound\nThat saved a wretch like me!\nI once was lost, but now am found;\nWas blind, but now I see.', '’Twas grace that taught my heart to fear,\nAnd grace my fears relieved;\nHow precious did that grace appear\nThe hour I first believed.'] }, { key: 'other', slides: ['Holy, holy, holy! Lord God Almighty!\nEarly in the morning our song shall rise to Thee'] }]
+  assert.deepEqual(findSong('amazing grace how sweet the sound', grace), { key: 'ag', index: 0, end: false }, 'sung words find the song')
+  assert.deepEqual(findSong('i once was lost but now am found was blind but now i see', grace, { key: 'ag', index: 0 }), { key: 'ag', index: 0, end: true }, 'last line sung: ready for the next slide')
+  assert.deepEqual(findSong('twas grace that taught my heart to fear', grace, { key: 'ag', index: 0 })?.index, 1)
+  assert.equal(findSong('the grace of God is amazing church', grace), undefined, 'a sermon line is not a song') }

@@ -17,5 +17,6 @@ export default defineConfig({
     },
   ],
   server: { host: true },
+  worker: { format: 'es' }, // the Whisper worker loads its model code in pieces
   base: './', // relative paths so the build also works from a GitHub Pages subfolder
 })
