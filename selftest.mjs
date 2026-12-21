@@ -178,4 +178,7 @@ console.log('hymnal ok')
   assert.deepEqual(findSong('amazing grace how sweet the sound', grace), { key: 'ag', index: 0, end: false }, 'sung words find the song')
   assert.deepEqual(findSong('i once was lost but now am found was blind but now i see', grace, { key: 'ag', index: 0 }), { key: 'ag', index: 0, end: true }, 'last line sung: ready for the next slide')
   assert.deepEqual(findSong('twas grace that taught my heart to fear', grace, { key: 'ag', index: 0 })?.index, 1)
-  assert.equal(findSong('the grace of God is amazing church', grace), undefined, 'a sermon line is not a song') }
+  assert.equal(findSong('the grace of God is amazing church', grace), undefined, 'a sermon line is not a song')
+  const ch = 'Trust and obey\nfor there is no other way\nto be happy in Jesus\nbut to trust and obey'
+  const obey = [{ key: 'to', slides: ['When we walk with the Lord\nand with all who will trust and obey', ch, 'Not a burden we bear\nbut is blest if we trust and obey', ch] }]
+  assert.equal(findSong('happy in Jesus but to trust and obey not', obey, { key: 'to', index: 2 })?.index, 1, 'a chorus line heard as the next verse starts is the chorus just left, not the next one') }

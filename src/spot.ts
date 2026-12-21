@@ -157,7 +157,9 @@ export function findSong(said: string, list: SongText[], at?: { key: string; ind
     const hits = q.filter(t => e.t.has(t)).length
     const mine = at?.key === e.key
     if (hits < (mine ? 2 : 3)) continue
-    const near = mine ? (e.i >= at.index ? e.i - at.index : 100 + at.index - e.i) : 1000
+    // The slide just left beats a later copy of the same words: a chorus's last line heard as the next verse starts
+    // is the end of that chorus, not the next chorus three slides on.
+    const near = mine ? (e.i === at.index ? 0 : e.i === at.index - 1 ? 0.5 : e.i > at.index ? e.i - at.index : 100 + at.index - e.i) : 1000
     if (!best || hits > best.hits || (hits === best.hits && near < best.near)) best = { e, hits, near }
   }
   if (!best) return
