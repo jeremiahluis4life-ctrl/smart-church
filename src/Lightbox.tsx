@@ -104,7 +104,7 @@ export function Lightbox({ item, theme, index, liveIndex, live, startedAt, trans
             )}
             <div className="lightbox__editor-foot">
               <button className="btn btn--ghost" onClick={() => { setDraft(slide); setEditing(false) }}>Cancel</button>
-              <button className="btn btn--primary" disabled={(draft.kind === 'text' || draft.kind === 'title') && !draft.text.trim()} onClick={() => { onSave(index, draft.kind === 'media' && !draft.text?.trim() ? { ...draft, text: undefined } : draft.kind === 'title' ? { ...draft, text: draft.text.trim() } : draft); setEditing(false) }}>{draft.kind === 'title' ? 'Save title' : 'Save slide'}</button>
+              <button className="btn btn--primary" disabled={(draft.kind === 'text' || draft.kind === 'title') && !draft.text.trim()} onClick={() => { onSave(index, draft.kind === 'media' && !draft.text?.trim() ? { ...draft, text: undefined } : draft.kind === 'title' ? { ...draft, text: draft.text.trim() } : draft); setEditing(false) }}>{draft.kind === 'title' ? 'Save announcement' : 'Save slide'}</button>
             </div>
           </aside>
         )}

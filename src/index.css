@@ -1066,3 +1066,8 @@ video.bg__fit { background: #000; }
 .style-ed__default.is-locked { cursor: default; } .style-ed__default .fs-plain:disabled { opacity: .6; }
 .autonext b { font-weight: 550; }
 .autonext { border-radius: 999px; padding-left: 14px; padding-right: 6px; } .autonext .btn { border-radius: 999px; }
+/* The countdown number follows the style's text size (capped so mm:ss still fits). */
+.screen__count { font-size: min(calc(16cqw * var(--cs, 1)), 30cqw); }
+.size-s { --cs: 0.78; } .size-l { --cs: 1.22; } .size-xl { --cs: 1.48; }
+/* Save and Cancel stay in view at the bottom of a tall editor. */
+.lightbox__editor-foot { position: sticky; bottom: -16px; margin: 4px -16px -16px; padding: 12px 16px 16px; background: var(--bg); border-top: 1px solid var(--line); }

@@ -48,7 +48,7 @@ export function Screen({ slide, theme, bg, mode = 'normal', alert, alertStyle = 
       {mode !== 'black' && !fullLogo && slide && <SlideMedia slide={slide} small={small} video={video} videoControls={videoControls} />}
 
       <div key={textKey} ref={textRef} className={`screen__text ${title ? `is-title tp-${title.preset} lay-${title.layout} has-shadow` : `pos-${theme.position} font-${theme.font} size-${theme.size} ${theme.shadow ? 'has-shadow' : ''} ${theme.outline ? 'has-outline' : ''} ${theme.textSize ? 'has-fs' : ''}`} ${hideText ? 'is-hidden' : ''}`}
-        style={title ? titleStyle(title) : { textAlign: theme.align, alignItems: theme.align === 'left' ? 'flex-start' : 'center', ...(theme.textSize ? { '--fs': `${theme.textSize}cqw` } : {}) } as CSSProperties}>
+        style={title ? titleStyle(title) : { textAlign: theme.align, alignItems: theme.align === 'left' ? 'flex-start' : 'center', ...(theme.textSize ? { '--fs': `${theme.textSize}cqw`, '--cs': theme.textSize / 4.6 } : {}) } as CSSProperties}>
         {title && (title.fx ? <AnimatedText text={title.text.trim()} fxId={title.fx} size={(title.layout === 'lower' ? 4.6 : 8) * (title.scale ?? 1)} loop={!!title.loop} /> : <TitleText slide={title} />)}
         {slide?.kind === 'media' && slide.text && <p>{slide.text}</p>}
         {slide?.kind === 'text' && (
@@ -109,8 +109,10 @@ export function TitleText({ slide }: { slide: Extract<Slide, { kind: 'title' }> 
 export function countdownLeft(slide: Extract<Slide, { kind: 'countdown' }>, startedAt: number, now: number) {
   if (slide.until) {
     const [h, m] = slide.until.split(':').map(Number)
-    const target = new Date(now)
+    // Counts to the next time the clock shows h:mm after the timer started, so a time already past today means tomorrow.
+    const target = new Date(startedAt)
     target.setHours(h, m, 0, 0)
+    if (target.getTime() <= startedAt) target.setDate(target.getDate() + 1)
     return target.getTime() - now
   }
   return (slide.seconds ?? (slide.minutes ?? 5) * 60) * 1000 - (now - startedAt)
