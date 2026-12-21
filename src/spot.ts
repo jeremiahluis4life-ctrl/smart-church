@@ -52,7 +52,7 @@ const NAMES = [...BOOKS.map(b => ({ b, re: bookPattern(b.name) })), ...Object.en
 const BOOK = `(${NAMES.map(n => n.re).join('|')})`
 const TO = `(?:\\s*(?:-|–|to|through|and)\\s*(\\d{1,3}))?`
 const REF = new RegExp(
-  `\\b${BOOK}\\s*(?:,\\s*)?(?:chapter\\s+)?(\\d{1,3})(?:(?:\\s*(?::|\\.|,?\\s*(?:verses?|vs?\\.?))\\s*|\\s+)(\\d{1,3})${TO})?`,
+  `\\b${BOOK}\\s*(?:,\\s*)?(?:chapter\\s+)?(\\d{1,3})(?:(?:\\s*(?::|\\.|,?\\s*(?:from\\s+)?(?:verses?|vs?\\.?))\\s*|\\s+)(\\d{1,3})${TO})?`,
   'gi',
 )
 

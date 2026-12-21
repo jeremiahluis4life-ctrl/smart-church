@@ -185,6 +185,20 @@ export function useListener({ onVerse, onQuote, onAct, here, songs, onSong }: { 
     }
     // Live mode: the microphone streams to Google's live transcriber, words come back while they're spoken.
     let ws: WebSocket | undefined, streaming = false, settle = 0
+    // Turns: Google's own speech detector stops hearing a preacher after a sentence or two, so the app marks turns itself.
+    // A turn ends at a pause after 6 s (at 10 s at the latest) and its last running words are its text (the final comes back cut short).
+    // The next turn opens once Google has let go of the last; the speech in between is held and sent then, so none is lost.
+    let turnAt = 0, said = '', tail = '', loud = 0, held: Float32Array[] | undefined
+    const GAP = 1500
+    const turn = (on: boolean) => ws?.send(JSON.stringify({ realtimeInput: on ? { activityStart: {} } : { activityEnd: {} } }))
+    const endTurn = () => {
+      turn(false); held = []
+      const t = said; said = ''
+      tail = t.split(/\s+/).slice(-6).join(' ') // a reference cut between turns ("Jeremiah 6 from verse" | "14") is read whole
+      clearTimeout(settle); setInterim('')
+      if (t) heard(t)
+      setTimeout(() => { const h = held ?? []; held = undefined; if (!streaming) return; turn(true); turnAt = Date.now(); loud = 0; h.forEach(send) }, GAP)
+    }
     // Singing: the slide follows the words, and the next slide goes up as the last line of this one is sung.
     let songAt: { key: string; index: number; at: number } | undefined
     const followSong = (t: string) => {
@@ -203,7 +217,7 @@ export function useListener({ onVerse, onQuote, onAct, here, songs, onSong }: { 
     // A whole chapter ("John 1") once the words have settled, since a verse may still follow it.
     const early = (t: string, settled = false) => {
       // …or as soon as the next word shows it isn't a verse number ("Psalm 23 says…", not "Psalm 23 verse…").
-      const more = /^[\s,.;!?]*(?:\d|verses?\b|vs?\b|chapter|colon|and\b|to\b|through|thru|till|until)/i // a verse may still follow
+      const more = /^[\s,.;!?]*(?:\d|verses?\b|vs?\b|chapter|colon|and\b|to\b|from\b|through|thru|till|until)/i // a verse may still follow
       const r = findRefsAt(t).filter(x => x.ref.includes(':') || (!more.test(x.after) && (settled || /^[\s,.;!?]*[a-z]+\s/i.test(x.after)))).at(-1)?.ref
       const now = current && `${current.book} ${current.ch}:${current.v}`
       if (!r || r === now || (!r.includes(':') && current && r === `${current.book} ${current.ch}`) || !fresh(`early ${r}`)) return
@@ -223,7 +237,7 @@ export function useListener({ onVerse, onQuote, onAct, here, songs, onSong }: { 
     const send = (a: Float32Array) => ws?.send(JSON.stringify({ realtimeInput: { audio: { data: pcm(a), mimeType: `audio/pcm;rate=${RATE}` } } }))
     const goLive = async (tries = 0): Promise<void> => {
       try {
-        const res = await fetch(AI_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: true }) })
+        const res = await fetch(AI_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: true, turns: 'manual' }) })
         const { token, setup } = (await res.json()) as { token?: string; setup?: unknown }
         if (!token || !alive) throw new Error('no pass')
         const sock = new WebSocket(`wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(token)}`)
@@ -233,20 +247,21 @@ export function useListener({ onVerse, onQuote, onAct, here, songs, onSong }: { 
           const m = JSON.parse(typeof e.data === 'string' ? e.data : await (e.data as Blob).text())
           if (m.setupComplete) {
             streaming = true; setReady(true); tries = 0
+            turn(true); turnAt = Date.now(); said = ''; loud = 0; held = undefined
             for (const b of buf) send(b) // what was said while connecting
             buf = []; size = 0
           }
           const c = m.serverContent
           if (c?.interimInputTranscription?.text) {
             const t = c.interimInputTranscription.text
-            setInterim(t)
+            setInterim(t); said = t
             if (!followSong(t)) askAi(t) // quotes and verses by meaning, asked while the sentence is still being said
             // A word after the reference means it's complete ("John 3:16 now…"): put it up at once. Otherwise wait for the words to settle.
-            early(t.replace(/\s*\S+\s*$/, ''))
-            early(t) // a chapter with the word after it complete
-            clearTimeout(settle); settle = window.setTimeout(() => early(t, true), 400)
+            const w = (tail && tail + ' ') + t
+            early(w.replace(/\s*\S+\s*$/, ''))
+            early(w) // a chapter with the word after it complete
+            clearTimeout(settle); settle = window.setTimeout(() => early(w, true), 400)
           }
-          if (c?.inputTranscription?.text) { clearTimeout(settle); setInterim(''); heard(c.inputTranscription.text) }
         }
         sock.onclose = () => {
           streaming = false
@@ -262,10 +277,15 @@ export function useListener({ onVerse, onQuote, onAct, here, songs, onSong }: { 
 
     function piece(d: Float32Array) {
       if (streaming) {
-        send(d)
         let s = 0
         for (let i = 0; i < d.length; i += 4) s += d[i] * d[i]
-        return setLevel(Math.min(1, Math.sqrt(s / (d.length / 4)) * 12))
+        const rms = Math.sqrt(s / (d.length / 4)), long = Date.now() - turnAt
+        setLevel(Math.min(1, rms * 12))
+        if (held) return void held.push(d)
+        send(d)
+        loud = loud ? loud * 0.95 + rms * 0.05 : rms
+        if (long > 10_000 || (long > 6000 && rms < loud * 0.35)) endTurn()
+        return
       }
       buf.push(d); size += d.length
       while (size > RATE * 25) size -= buf.shift()!.length // while the model is still loading, keep the last 25 s

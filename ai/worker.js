@@ -17,6 +17,9 @@ const LIVE = {
   generationConfig: { responseModalities: ['TEXT'] },
   inputAudioTranscription: { languageCodes: ['en-US'], customVocabulary: ['Song of Solomon', ...BOOKS, 'verse', 'chapter'] },
 }
+// Google's own speech detection loses a preacher over church background sound (it hears one sentence, then nothing),
+// so newer apps mark the start and end of speech themselves.
+const LIVE_MANUAL = { ...LIVE, realtimeInputConfig: { automaticActivityDetection: { disabled: true } } }
 
 // For text: what the preacher just said (newest), with a little of what came before for context.
 const TEXT_PROMPT = `You help a church projection operator. You get what a preacher JUST SAID ("now") and a few words said before it ("before", context only).
@@ -50,18 +53,18 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors })
     // shortcut: an Origin check stops other websites, not scripts that fake the header; add Cloudflare rate limiting if the key gets abused.
     if (req.method !== 'POST' || !ORIGINS.includes(origin)) return new Response('Not allowed', { status: 403, headers: cors })
-    let text = '', audio = '', token = false, before = ''
-    try { const b = await req.json(); text = String(b.text ?? '').slice(-1500); audio = String(b.audio ?? ''); token = b.token === true; before = String(b.before ?? '').slice(-600) } catch {}
+    let text = '', audio = '', token = false, before = '', manual = false
+    try { const b = await req.json(); text = String(b.text ?? '').slice(-1500); audio = String(b.audio ?? ''); token = b.token === true; before = String(b.before ?? '').slice(-600); manual = b.turns === 'manual' } catch {}
     if (token) {
-      const now = Date.now()
+      const now = Date.now(), live = manual ? LIVE_MANUAL : LIVE
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
-        body: JSON.stringify({ uses: 1, expireTime: new Date(now + 30 * 60_000).toISOString(), newSessionExpireTime: new Date(now + 60_000).toISOString(), bidiGenerateContentSetup: LIVE }),
+        body: JSON.stringify({ uses: 1, expireTime: new Date(now + 30 * 60_000).toISOString(), newSessionExpireTime: new Date(now + 60_000).toISOString(), bidiGenerateContentSetup: live }),
       })
       const j = await r.json().catch(() => ({}))
       if (!r.ok || !j.name) return Response.json({ error: 'failed', detail: j.error?.message }, { status: 502, headers: cors })
-      return Response.json({ token: j.name, setup: LIVE }, { headers: cors })
+      return Response.json({ token: j.name, setup: live }, { headers: cors })
     }
     if (audio.length > 1_500_000) return new Response('Too long', { status: 413, headers: cors }) // about 30 s of 16 kHz WAV
     if (!audio && text.trim().split(/\s+/).length < 4) return Response.json({ transcript: '', verses: [], quotes: [] }, { headers: cors })
@@ -74,7 +77,7 @@ export default {
       })
       let r = await ask(false)
       if (r.status === 400) r = await ask(true) // a model that can't turn thinking off
-      if (!r.ok) return Response.json({ error: r.status === 429 ? 'busy' : 'failed', detail: (await r.text()).slice(0, 300), transcript: '', verses: [], quotes: [] }, { status: r.status === 429 ? 429 : 502, headers: cors })
+      if (!r.ok) return Response.json({ error: r.status === 429 ? 'busy' : 'failed', detail: (await r.text()).slice(0, 1200), transcript: '', verses: [], quotes: [] }, { status: r.status === 429 ? 429 : 502, headers: cors })
       try {
         const out = JSON.parse((await r.json()).candidates?.[0]?.content?.parts?.[0]?.text ?? '{}')
         return Response.json({ transcript: '', verses: (out.verses ?? []).slice(0, 3), quotes: (out.quotes ?? []).slice(0, 2) }, { headers: cors })

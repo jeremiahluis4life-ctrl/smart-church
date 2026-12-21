@@ -110,6 +110,7 @@ assert.match(youtubeEmbed('https://www.youtube.com/channel/UCabcdefghijklmnopqrs
   assert.ok(titlePresets.every(p => TITLE_BG[p.id]), 'a background for every preset')
 }
 // Live listening: spoken references and quoted verses
+assert.deepEqual(findRefs('Jeremiah chapter 6 from verse 13 to 14. It says'), ['Jeremiah 6:13-14']) // a range said with "from"
 assert.deepEqual(findRefs('Turn with me to John chapter three verse sixteen'), ['John 3:16'])
 assert.deepEqual(findRefs('John three sixteen to eighteen'), ['John 3:16-18'])
 assert.deepEqual(findRefs('Second Timothy 2:15 and Psalm chapter 23'), ['2 Timothy 2:15', 'Psalm 23'])
