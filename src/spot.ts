@@ -57,20 +57,25 @@ const REF = new RegExp(
 )
 
 /** Every reference in the text, as "Book chapter:verse–verse" (verse left off for a whole chapter). */
-export function findRefs(said: string) {
+export const findRefs = (said: string) => findRefsAt(said).map(r => r.ref)
+
+/** Each reference with the words said after it. */
+export function findRefsAt(said: string) {
   const text = spokenToDigits(said)
-  const out: string[] = []
+  const out: { ref: string; after: string }[] = []
   for (const m of text.matchAll(REF)) {
     const whole = m[0].toLowerCase()
     // "Genesis 2" is clearly scripture, but a bare "Mark 5" or "John 2" is too easily ordinary speech: those need "chapter" or a verse.
     // …unless asked for: "open John 3", "turn to Mark 5", "read from John 2".
     const asked = /\b(?:open|opening|turn(?:ing)? to|go(?:ing)? to|read(?:ing)?(?: from)?|book of|in)\s*$/i.test(text.slice(0, m.index))
-    if (!m[3] && !whole.includes('chapter') && !asked && EVERYDAY.test(m[1].trim())) continue
+    // …or said on its own: "John 1." ends there, while "Mark 5 people" goes on.
+    const alone = /^[A-Z1-3]/.test(m[1].trim()) && /^\s*(?:[.,!?;]|$)/.test(text.slice((m.index ?? 0) + m[0].length)) // the verb "mark" isn't capitalised
+    if (!m[3] && !whole.includes('chapter') && !asked && !alone && EVERYDAY.test(m[1].trim())) continue
     const said = m[1].toLowerCase().replace(/\s+/g, ' ').replace(/^(first|1st)/, '1').replace(/^(second|2nd)/, '2').replace(/^(third|3rd)/, '3')
     const book = NAMES.find(n => new RegExp(`^${n.re}$`, 'i').test(said))?.b
     if (!book) continue
     const ch = Number(m[2]), v = m[3] && Number(m[3]), to = m[4] && Number(m[4])
-    out.push(`${book.name} ${ch}${v ? `:${v}${to && to > v ? `-${to}` : ''}` : ''}`)
+    out.push({ ref: `${book.name} ${ch}${v ? `:${v}${to && to > v ? `-${to}` : ''}` : ''}`, after: text.slice((m.index ?? 0) + m[0].length) })
   }
   return out
 }

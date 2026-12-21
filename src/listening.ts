@@ -2,7 +2,7 @@
 // for scripture (offline, instant) and, every few seconds, by the AI helper for verses described by meaning and quotes.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { BUNDLED, offlineBible, savedTranslations, type Translation } from './bible'
-import { findMove, findQuoted, findRefs, findSong, type SongText } from './spot'
+import { findMove, findQuoted, findRefs, findRefsAt, findSong, type SongText } from './spot'
 
 /** The SMΛT Church AI helper (ai/worker.js). Empty until it's deployed: listening still finds verses by reference and quoted words. */
 export const AI_URL: string = import.meta.env.VITE_AI_URL ?? 'https://smart-church-ai.jeremiahluis4life.workers.dev/'
@@ -172,13 +172,15 @@ export function useListener({ onVerse, onQuote, onAct, here, songs, onSong }: { 
       return true
     }
     // A reference with a verse ("John 3:16") goes up as soon as the words stop changing, without waiting for the sentence to end.
-    const early = (t: string) => {
-      const r = findRefs(t).filter(x => x.includes(':')).at(-1)
+    // A whole chapter ("John 1") once the words have settled, since a verse may still follow it.
+    const early = (t: string, settled = false) => {
+      // …or as soon as the next word shows it isn't a verse number ("Psalm 23 says…", not "Psalm 23 verse…").
+      const r = findRefsAt(t).filter(x => x.ref.includes(':') || settled || /^[\s,.;!?]*(?!(?:\d|verses?\b|vs?\b|chapter|colon|and\b|to\b|through|thru|till|until)\b)[a-z]+\s/i.test(x.after)).at(-1)?.ref
       const now = current && `${current.book} ${current.ch}:${current.v}`
-      if (!r || r === now || !fresh(`early ${r}`)) return
-      const p = /^(.+?) (\d+):(\d+)/.exec(r)
+      if (!r || r === now || (!r.includes(':') && current && r === `${current.book} ${current.ch}`) || !fresh(`early ${r}`)) return
+      const p = /^(.+?) (\d+)(?::(\d+))?/.exec(r)
       const was = current
-      if (p) current = { book: p[1], ch: +p[2], v: +p[3] }
+      if (p) current = { book: p[1], ch: +p[2], v: p[3] ? +p[3] : 1 }
       Promise.resolve(cb.current.onVerse(r)).then(note => { if (note) current = was })
     }
     const pcm = (a: Float32Array) => {
@@ -212,7 +214,8 @@ export function useListener({ onVerse, onQuote, onAct, here, songs, onSong }: { 
             if (!followSong(t)) askAi(t) // quotes and verses by meaning, asked while the sentence is still being said
             // A word after the reference means it's complete ("John 3:16 now…"): put it up at once. Otherwise wait for the words to settle.
             early(t.replace(/\s*\S+\s*$/, ''))
-            clearTimeout(settle); settle = window.setTimeout(() => early(t), 400)
+            early(t) // a chapter with the word after it complete
+            clearTimeout(settle); settle = window.setTimeout(() => early(t, true), 400)
           }
           if (c?.inputTranscription?.text) { clearTimeout(settle); setInterim(''); heard(c.inputTranscription.text) }
         }
@@ -311,7 +314,7 @@ export function useListener({ onVerse, onQuote, onAct, here, songs, onSong }: { 
       }
       const now = current && `${current.book} ${current.ch}:${current.v}`
       // "Romans 8" said again while Romans 8:28 is up is the same passage, not a jump back to the whole chapter.
-      const ref = findRefs(tail).filter(r => !old.includes(r)).find(r => r !== now && !(current && r === `${current.book} ${current.ch}` && findRefs(tail).some(x => x.startsWith(`${r}:`))))
+      const ref = findRefs(tail).filter(r => !old.includes(r)).find(r => r !== now && !(current && r === `${current.book} ${current.ch}` && (findRefs(tail).some(x => x.startsWith(`${r}:`)) || Date.now() - (shown.get(`early ${r}`) ?? 0) < 90_000)))
       const move = !ref ? findMove(text) : undefined
       // A passage picked by hand (not heard) still answers "next" and "verse 7".
       const on = cb.current.here?.()
