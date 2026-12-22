@@ -29,7 +29,7 @@ type Props = {
 /** One slide as the congregation sees it. Used for the projector, the monitors and every thumbnail. */
 export function Screen({ slide, theme, bg, mode = 'normal', alert, alertStyle = 'banner', alertPlace = 'bottom', alertSize = 'm', startedAt, transition = 'fade', video, logoId, logoPosition = 'top-right', logoSize = 100, videoControls = true, churchName = 'SMΛT Church', small, still, corner }: Props) {
   const clockish = slide?.kind === 'countdown' || slide?.kind === 'clock'
-  const now = useNow(clockish && !small)
+  const now = useNow(clockish) // thumbnails too, or Preview shows the time the slide appeared
   // A corner logo is a watermark over the slide; only the large centre logo replaces it.
   const fullLogo = mode === 'logo' && logoPosition === 'center'
   const hideText = mode !== 'normal' && !(mode === 'logo' && !fullLogo)
@@ -63,7 +63,12 @@ export function Screen({ slide, theme, bg, mode = 'normal', alert, alertStyle = 
             <strong className="screen__count">{mmss(countdownLeft(slide, startedAt ?? now, now))}</strong>
           </>
         )}
-        {slide?.kind === 'clock' && <strong className="screen__count">{new Date(now).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</strong>}
+        {slide?.kind === 'clock' && (
+          <>
+            {slide.label && <span className="screen__sub">{slide.label}</span>}
+            <strong className="screen__count">{new Date(now).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</strong>
+          </>
+        )}
       </div>
 
       {slide?.kind === 'text' && slide.footer && !hideText && !isScriptureLabel(slide.label) && /* Bible licence notices hidden by request; song credits still show */ <div className="screen__footer">{slide.footer}</div>}
@@ -87,7 +92,7 @@ function CornerTimer({ corner }: { corner: Corner }) {
   if (s.kind === 'countdown' && countdownLeft(s, corner.startedAt, now) <= 0) return null
   return (
     <div className={`screen__corner corner--${corner.place} corner--${corner.size}`} role="timer">
-      {s.kind === 'countdown' ? <>{s.label && <span>{s.label}</span>}<strong>{mmss(countdownLeft(s, corner.startedAt, now))}</strong></> : <strong>{new Date(now).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</strong>}
+      {s.kind === 'countdown' ? <>{s.label && <span>{s.label}</span>}<strong>{mmss(countdownLeft(s, corner.startedAt, now))}</strong></> : <>{s.label && <span>{s.label}</span>}<strong>{new Date(now).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</strong></>}
     </div>
   )
 }

@@ -4,7 +4,7 @@ export type Slide =
   | { kind: 'text'; text: string; label?: string; footer?: string; /** who said a quote, shown under it */ cite?: string }
   | { kind: 'media'; mediaId: string; name: string; type: string; /** Words shown on top of the picture or video. */ text?: string }
   | { kind: 'countdown'; minutes?: number; seconds?: number; until?: string; label: string; /** Go to the next slide when it reaches zero. */ next?: boolean }
-  | { kind: 'clock' }
+  | { kind: 'clock'; /** Words above the time, e.g. "Service begins at 10". */ label?: string }
   | { kind: 'camera'; deviceId: string; name: string }
   | { kind: 'web'; url: string; name: string }
   | { kind: 'audio'; mediaId: string; name: string }

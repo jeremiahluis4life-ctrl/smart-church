@@ -112,29 +112,82 @@ export function findMove(said: string): Move | undefined {
 
 const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim()
 const COMMON = new Set('that this with have from they will your were what there their them then when unto into upon which about would could should going because'.split(' '))
-const flat = new WeakMap<BibleData, { ref: string; text: string }[]>()
+// Every verse, and for each three words in a row the verses that have them, so a check looks at a handful of verses, not 31,000.
+const flat = new WeakMap<BibleData, { verses: { ref: string; text: string }[]; tri: Map<string, number[]> }>()
 
 /** A verse the preacher is quoting word for word: at least `min` words in a row (three of them real words) that match one verse. Best (longest) match wins. */
 export function findQuoted(said: string, bible: BibleData, min = 7) {
-  let verses = flat.get(bible)
-  if (!verses) {
-    verses = []
+  let ix = flat.get(bible)
+  if (!ix) {
+    ix = { verses: [], tri: new Map() }
     for (const b of bible.books) {
       const name = BOOKS.find(x => x.id === b.id)?.name ?? b.name
-      b.chapters.forEach((ch, c) => ch.forEach((t, v) => t && verses!.push({ ref: `${name} ${c + 1}:${v + 1}`, text: ` ${plain(t)} ` })))
+      b.chapters.forEach((ch, c) => ch.forEach((t, v) => {
+        if (!t) return
+        const k = ix!.verses.push({ ref: `${name} ${c + 1}:${v + 1}`, text: ` ${plain(t)} ` }) - 1
+        const w = plain(t).split(' ')
+        for (let j = 0; j + 2 < w.length; j++) {
+          const key = `${w[j]} ${w[j + 1]} ${w[j + 2]}`, list = ix!.tri.get(key)
+          if (!list) ix!.tri.set(key, [k]); else if (list.at(-1) !== k) list.push(k)
+        }
+      }))
     }
-    flat.set(bible, verses)
+    flat.set(bible, ix)
   }
   const words = plain(said).split(' ').filter(Boolean)
   // Longest run first, so "for God so loved the world that he gave" beats a common six-word phrase.
   for (let len = Math.min(words.length, 14); len >= min; len--)
     for (let i = words.length - len; i >= 0; i--) {
-      const run = ` ${words.slice(i, i + len).join(' ')} `
-      if (words.slice(i, i + len).filter(w => w.length > 3 && !COMMON.has(w)).length < 3) continue // everyday phrases ("going to the house of the") aren't quotes
-      const hits = verses.filter(v => v.text.includes(run))
-      if (hits.length === 1 || (hits.length > 1 && len >= 9)) return hits[0].ref // a short phrase found in many verses is ambiguous
+      const ws = words.slice(i, i + len)
+      if (ws.filter(w => w.length > 3 && !COMMON.has(w)).length < 3) continue // everyday phrases ("going to the house of the") aren't quotes
+      let fewest: number[] | undefined
+      for (let j = 0; j + 2 < len; j++) {
+        const list = ix.tri.get(`${ws[j]} ${ws[j + 1]} ${ws[j + 2]}`) ?? []
+        if (!fewest || list.length < fewest.length) fewest = list
+        if (!list.length) break
+      }
+      const run = ` ${ws.join(' ')} `
+      const hits = (fewest ?? []).filter(k => ix!.verses[k].text.includes(run))
+      if (hits.length === 1 || (hits.length > 1 && len >= 9)) return ix.verses[hits[0]].ref // a short phrase found in many verses is ambiguous
     }
   return null
+}
+
+// A verse quoted in another version (NIV, NKJV…): the small words change, the rare ones stay ("fig tree", "vines", "olive", "fields").
+// Every verse is scored by the rare words it shares with what was just said, rarer words counting more.
+const STOP = new Set('a an and are as at be but by for from had has have he her him his i if in is it its me my no not of on or our she so that the their them then there they this to up us was we were what when which who will with you your shall unto thee thou thy ye hath'.split(' '))
+const stem = (w: string) => w.replace(/(eth|est|ing|ed|es|s)$/, '').replace(/(.)\1$/, '$1').slice(0, 7) // believeth, believes, believed → believ
+const loose = new WeakMap<BibleData, { refs: string[]; words: Map<string, number[]> }>()
+/** The verse a sentence quotes in any wording: at least 4 rare words in common, clearly ahead of the next best verse. */
+export function findLoose(said: string, bible: BibleData) {
+  let ix = loose.get(bible)
+  if (!ix) {
+    ix = { refs: [], words: new Map() }
+    for (const b of bible.books) {
+      const name = BOOKS.find(x => x.id === b.id)?.name ?? b.name
+      b.chapters.forEach((ch, c) => ch.forEach((t, v) => {
+        if (!t) return
+        const k = ix!.refs.push(`${name} ${c + 1}:${v + 1}`) - 1
+        for (const w of new Set(plain(t).split(' ').filter(w => w.length > 2 && !STOP.has(w)).map(stem))) {
+          const list = ix!.words.get(w)
+          if (list) list.push(k); else ix!.words.set(w, [k])
+        }
+      }))
+    }
+    loose.set(bible, ix)
+  }
+  const n = ix.refs.length
+  const q = [...new Set(plain(said).split(' ').slice(-24).filter(w => w.length > 2 && !STOP.has(w)).map(stem))]
+  const score = new Map<number, { s: number; c: number }>()
+  for (const w of q) {
+    const list = ix.words.get(w)
+    if (!list || list.length > 1500) continue // "lord", "god", "people": in too many verses to point at one
+    const idf = Math.log(n / list.length)
+    for (const k of list) { const e = score.get(k); if (e) { e.s += idf; e.c++ } else score.set(k, { s: idf, c: 1 }) }
+  }
+  let best: [number, { s: number; c: number }] | undefined, second = 0
+  for (const e of score) if (!best || e[1].s > best[1].s) { second = best?.[1].s ?? 0; best = e } else if (e[1].s > second) second = e[1].s
+  return best && best[1].c >= 4 && best[1].s >= 20 && best[1].s >= second * 1.15 ? ix.refs[best[0]] : null
 }
 
 // ---------------- Songs: follow along while the church sings ----------------
@@ -161,7 +214,7 @@ export function findSong(said: string, list: SongText[], at?: { key: string; ind
   for (const e of idx) {
     const hits = q.filter(t => e.t.has(t)).length
     const mine = at?.key === e.key
-    if (hits < (mine ? 2 : 3)) continue
+    if (hits < (mine ? 2 : 4)) continue // a new song needs more than a Bible phrase it shares ("so loved the world that he gave")
     // The slide just left beats a later copy of the same words: a chorus's last line heard as the next verse starts
     // is the end of that chorus, not the next chorus three slides on.
     const near = mine ? (e.i === at.index ? 0 : e.i === at.index - 1 ? 0.5 : e.i > at.index ? e.i - at.index : 100 + at.index - e.i) : 1000

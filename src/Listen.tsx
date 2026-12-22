@@ -4,16 +4,20 @@ import type { useListener } from './listening'
 
 export function ListenPanel({ listener }: { listener: ReturnType<typeof useListener> }) {
   const { error, lines, level, ready, interim } = listener
-  // One- and two-word scraps ("Okay.", "Bye!") are usually noise between sentences, so only the last real sentence shows.
-  const last = [...lines].reverse().find(l => l.found || l.text.split(/\s+/).length > 2)
+  // The words being heard, in grey. A finished sentence only comes back (bright, with its tag) when it found a verse, song or quote:
+  // the cleaned-up text of a plain sentence is used in the background, never shown again.
+  const last = lines.at(-1)
+  // A find stays up 2.5 s, then gives way to new words (or fades after 7 s if none come).
+  const age = last ? Date.now() - last.id : Infinity
+  const find = last?.found && age < 7000 && (age < 2500 || !interim || interim === last.text) ? last : undefined
   return (
     <section className="listen" aria-label="AI is listening" aria-live="polite">
       {error ? <p className="listen__error">{error}</p>
         : !ready ? <span className="listen__spin" role="status" aria-label="Starting to listen" />
         : <>
             <span className="listen__meter" aria-hidden="true" style={{ '--lv': level } as CSSProperties}><i /><i /><i /><i /></span>
-            {interim ? <p className="listen__line is-live">{tail(interim)}</p>
-              : last && <p className="listen__line" key={last.id}>{tail(last.text)}{last.found && <span className="listen__found">{last.found}</span>}</p>}
+            {find ? <p className="listen__line" key={find.id}>{tail(find.text)}<span className="listen__found">{find.found}</span></p>
+              : interim && <p className="listen__line is-live">{tail(interim)}</p>}
           </>}
     </section>
   )

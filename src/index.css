@@ -825,10 +825,15 @@ body:has(.resizer.is-dragging) .app { transition: none; }
 /* Style + text editors: fixed action bar on top */
 .style-ed { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
 .ed-bar { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 0 10px; margin-top: -4px; background: var(--panel); border-bottom: 1px solid var(--line); }
-.ed-bar__name { flex: 1 1 140px; min-width: 0; height: 34px; padding: 0 2px; background: none; border: 0; outline: none; color: var(--text); font: inherit; font-size: 16px; font-weight: 650; border-radius: 6px; }
-.ed-bar__name:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 50%, transparent); }
+.ed-bar__name { flex: 1 1 140px; min-width: 0; height: 34px; padding: 0 2px; background: none; border: 0; border-block: 1px solid transparent; border-radius: 0; outline: none; color: var(--text); font: inherit; font-size: 16px; font-weight: 650; transition: border-color 0.15s; }
+.ed-bar__name:hover { border-bottom-color: var(--line); }
+.ed-bar__name:focus-visible { border-block-color: color-mix(in srgb, var(--accent) 60%, transparent); }
 .ed-bar__count { font-size: 12px; color: var(--muted); white-space: nowrap; padding: 0 6px; font-variant-numeric: tabular-nums; }
-.ed-bar .dropdown__btn { width: 30px; padding: 0; justify-content: center; }
+/* More actions: a quiet round ⋯ button the height of Cancel, no chevron. */
+.ed-bar .dropdown__btn { width: 28px; height: 28px; padding: 0; justify-content: center; background: none; border: 1px solid transparent; color: var(--muted); }
+.ed-bar .dropdown__btn:hover, .ed-bar .dropdown__btn[aria-expanded='true'] { background: var(--panel-2); border-color: var(--line); color: var(--text); }
+.ed-bar .dropdown__chev { display: none; }
+.ed-bar .dropdown__btn .icon { opacity: 1; }
 .style-ed__body { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(280px, 1fr); gap: 20px; align-items: start; }
 .style-ed__preview { position: sticky; top: 60px; border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 1px var(--line); }
 .style-ed__list { display: grid; gap: 8px; grid-auto-rows: max-content; }
@@ -943,8 +948,6 @@ video.bg__fit { background: #000; }
 .style-ed__side { display: grid; gap: 12px; flex: none; min-width: 0; }
 .style-ed__words { display: grid; gap: 6px; }
 .style-ed__words textarea { min-height: 0; resize: vertical; }
-.preset-form { display: flex; gap: 6px; align-items: center; flex: 1 1 260px; min-width: 0; justify-content: flex-end; }
-.preset-form .field { flex: 1; min-width: 0; max-width: 240px; }
 .lib-heading { display: block; margin: 14px 0 6px; }
 
 .style-ed__foot { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }

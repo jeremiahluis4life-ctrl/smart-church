@@ -2,6 +2,8 @@
 // Format: "# Title | Author", then verses separated by blank lines; a stanza starting "C:" is the chorus,
 // which is sung after every verse.
 
+import { seedSongs } from './data.ts'
+
 export type Hymn = { title: string; author: string; lyrics: string; arrangement?: string }
 
 const TEXT = `
@@ -1727,7 +1729,7 @@ And the whole world give back the song
 Which now the angels sing.
 `
 
-export const hymns: Hymn[] = TEXT.split(/^# /m).filter(b => b.trim()).map(block => {
+const parsed: Hymn[] = TEXT.split(/^# /m).filter(b => b.trim()).map(block => {
   const [head, ...rest] = block.split('\n')
   const [title, author] = head.split('|').map(s => s.trim())
   let verses = 0
@@ -1740,3 +1742,6 @@ export const hymns: Hymn[] = TEXT.split(/^# /m).filter(b => b.trim()).map(block 
   const arrangement = chorus ? Array.from({ length: verses }, (_, i) => `V${i + 1} C`).join(' ') : undefined
   return { title, author, lyrics: parts.join('\n\n'), arrangement }
 })
+
+// The starter songs are hymns too, so one deleted from your songs can be found here again.
+export const hymns: Hymn[] = [...parsed, ...seedSongs.filter(x => x.copyright === 'Public Domain').map(x => ({ title: x.title, author: x.author ?? '', lyrics: x.lyrics, arrangement: x.arrangement }))]

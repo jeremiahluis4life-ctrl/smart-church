@@ -8,7 +8,7 @@ import updater from 'electron-updater'
 const PORT = (process.env.PORT ||= '5174')
 const home = `http://localhost:${PORT}/`
 // No background slowdown: the presenter keeps listening (and countdowns keep time) while another window is in front.
-const win = { backgroundColor: '#0b0d12', autoHideMenuBar: true, webPreferences: { backgroundThrottling: false }, icon: fileURLToPath(new URL('../build/icon.png', import.meta.url)) }
+const win = { backgroundColor: '#0b0d12', autoHideMenuBar: true, webPreferences: { backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' }, icon: fileURLToPath(new URL('../build/icon.png', import.meta.url)) }
 
 /** A window asked for with left/top and 'fullscreen' (Outputs › a screen) fills that display. */
 function onScreen(features = '') {

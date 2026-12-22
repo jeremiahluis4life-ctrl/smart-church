@@ -30,13 +30,13 @@ export function Lightbox({ item, theme, index, liveIndex, live, startedAt, trans
   useEffect(() => setDraft(item.slides[index]), [index, item.slides])
 
   // Pictures and videos take text on top, edited the same way as any slide.
-  const canEdit = slide?.kind === 'text' || slide?.kind === 'title' || slide?.kind === 'countdown' || (slide?.kind === 'media' && /^(image|video)/.test(slide.type))
+  const canEdit = slide?.kind === 'text' || slide?.kind === 'title' || slide?.kind === 'countdown' || slide?.kind === 'clock' || (slide?.kind === 'media' && /^(image|video)/.test(slide.type))
   const isText = draft.kind === 'text'
   const isTitle = slide?.kind === 'title'
   const shown = editing ? draft : slide
   // A countdown's words are the line above the timer, e.g. "Service begins in".
-  const words = draft.kind === 'countdown' ? draft.label : draft.kind === 'text' || draft.kind === 'media' ? draft.text ?? '' : ''
-  const setWords = (v: string) => setDraft(draft.kind === 'countdown' ? { ...draft, label: v } : draft.kind === 'text' || draft.kind === 'media' ? { ...draft, text: v } : draft)
+  const words = draft.kind === 'countdown' || draft.kind === 'clock' ? draft.label ?? '' : draft.kind === 'text' || draft.kind === 'media' ? draft.text ?? '' : ''
+  const setWords = (v: string) => setDraft(draft.kind === 'countdown' ? { ...draft, label: v } : draft.kind === 'clock' ? { ...draft, label: v || undefined } : draft.kind === 'text' || draft.kind === 'media' ? { ...draft, text: v } : draft)
   const count = item.slides.length
   const go = (d: number) => !editing && onIndex(Math.min(count - 1, Math.max(0, index + d)))
 
@@ -77,7 +77,7 @@ export function Lightbox({ item, theme, index, liveIndex, live, startedAt, trans
         </div>
         <button className="lightbox__nav" onClick={() => go(1)} disabled={editing || index === count - 1} aria-label="Next slide"><Icon name="chevronRight" size={28} /></button>
 
-        {editing && (draft.kind === 'text' || draft.kind === 'media' || draft.kind === 'countdown' || draft.kind === 'title') && (
+        {editing && (draft.kind === 'text' || draft.kind === 'media' || draft.kind === 'countdown' || draft.kind === 'clock' || draft.kind === 'title') && (
           <aside className="lightbox__editor">
             {draft.kind === 'title' ? (
               <>
@@ -90,7 +90,7 @@ export function Lightbox({ item, theme, index, liveIndex, live, startedAt, trans
             ) : (
               <>
                 <span className="label">Slide text</span>
-                <textarea className="field field--area" autoFocus value={words} onChange={e => setWords(e.target.value)} aria-label="Slide text" placeholder={isText ? 'Type your text here' : draft.kind === 'countdown' ? 'Words above the timer, e.g. Service begins in' : 'Type words to show on top of this picture'} />
+                <textarea className="field field--area" autoFocus value={words} onChange={e => setWords(e.target.value)} aria-label="Slide text" placeholder={isText ? 'Type your text here' : draft.kind === 'countdown' ? 'Words above the timer, e.g. Service begins in' : draft.kind === 'clock' ? 'Words above the time, e.g. Welcome' : 'Type words to show on top of this picture'} />
                 {draft.kind === 'text' && <>
                   <span className="label">Label</span>
                   <input className="field" value={draft.label ?? ''} onChange={e => setDraft({ ...draft, label: e.target.value || undefined })} placeholder="e.g. Chorus" aria-label="Slide label" />

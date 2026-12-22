@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { makeTitle, TITLE_BG, TITLE_MAX, titlePresets, describeTheme, youtubeEmbed, formatDuration, importSongText, linesToText, lyricsToSlides, maskDuration, parseDuration, seedSongs, songSlides } from './src/data.ts'
 import { apiVerses, BOOKS, CHAPTERS, findBooks, parseRef, passage, searchIn } from './src/bible.ts'
 import { importBible } from './src/bibleImport.ts'
-import { findMove, findQuoted, findRefs, findSong } from './src/spot.ts'
+import { findMove, findQuoted, findLoose, findRefs, findSong } from './src/spot.ts'
 
 const grace = seedSongs[0].lyrics
 assert.equal(lyricsToSlides(grace).length, 4)
@@ -134,6 +134,8 @@ assert.equal(findMove('next Sunday we will have a special service for the youth'
 assert.deepEqual(findRefs('turn to root chapter 1 verse 16'), ['Ruth 1:16'])
 assert.equal(findQuoted('for God so loved the world that he gave his only begotten son', kjv), 'John 3:16')
 assert.equal(findQuoted('we are going to the house of the people today', kjv), null)
+assert.equal(findLoose('though the fig tree does not bud and there are no grapes on the vines, though the olive crop fails and the fields produce no food', kjv), 'Habakkuk 3:17') // another version's words
+assert.equal(findLoose('brethren, the fields are ready for harvest and the workers are few so we must go out and preach the gospel', kjv), null)
 console.log('ok')
 
 // Hymnal: every hymn parses into slides, and a chorus repeats after each verse.
@@ -150,7 +152,7 @@ console.log('ok')
   const nb = hymns.find(h => h.title === 'Nothing but the Blood')
   assert.equal(nb.arrangement, 'V1 C V2 C V3 C V4 C')
   assert.equal(lyricsToSlides(nb.lyrics, { arrangement: nb.arrangement }).length, 8)
-  for (const s of seedSongs) assert.ok(!hymns.some(h => h.title === s.title), `no duplicate of seed song ${s.title}`)
+  for (const s of seedSongs.filter(x => x.copyright === 'Public Domain')) assert.equal(hymns.filter(h => h.title === s.title).length, 1, `seed song ${s.title} once in the hymnal`)
 }
 console.log('hymnal ok')
 

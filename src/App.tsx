@@ -250,8 +250,11 @@ export default function App() {
       const tr = await currentTranslation()
       let per = 1
       try { per = JSON.parse(localStorage.getItem('sc1:versesPerSlide') ?? '1') } catch {}
-      const r = await lookup(ref, tr, per)
-      if (!r) {
+      // The whole chapter, at the verse said: "next verse", "verse 14" or the operator's next slide carry on from there.
+      const chapter = ref.replace(/:.*/, '')
+      const r = await lookup(chapter, tr, per)
+      const at = r && p ? verseSlide({ slides: r.slides } as ServiceItem, r.title.replace(/ \d+$/, ''), +p[2], +p[3]) : 0
+      if (!r || at < 0) {
         // Asked for a chapter or verse past the end: say where it ends, and leave the screen as it is.
         const want = parseRef(ref)
         if (!want) return
@@ -267,13 +270,13 @@ export default function App() {
         }
         return note ? (want.chapter > last ? `Only ${last} chapters` : `Ends at verse ${verses!.length}`) : undefined
       }
-      const chapter = ref.replace(/:.*/, '')
       const into = heardItem.current?.chapter === chapter && service.some(i => i.id === heardItem.current!.id) ? heardItem.current.id : undefined
       const id = showScripture({ title: `${r.title} ${tr.code}`, slides: r.slides }, false, into)
       if (!id) return
       heardItem.current = { id, chapter }
-      if (settings.listenLive) setGoLiveSoon(id)
-      notify(settings.listenLive ? `Heard ${r.title}, it’s live` : `Heard ${r.title}, it’s in Preview`)
+      setPreviewAt({ itemId: id, index: at })
+      if (settings.listenLive) setGoLiveSoon({ id, index: at })
+      notify(settings.listenLive ? `Heard ${ref}, it’s live` : `Heard ${ref}, it’s in Preview`)
     },
     here: () => {
       const s = slideAt(previewAt) ?? slideAt(liveAt)
@@ -290,6 +293,8 @@ export default function App() {
       notify(settings.listenLive ? `Heard a quote by ${q.author}, it’s live` : `Heard a quote by ${q.author}, it’s in Preview`)
     },
   })
+  // Listening that was on before a reload comes back on by itself; only the AI button turns it off.
+  useEffect(() => { if (localStorage.getItem('sc1:listenOn')) listener.start(JSON.parse(localStorage.getItem('sc1:listenInput') ?? '""') || undefined) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (listener.status !== 'off' && !hymnal.length) import('./hymns').then(m => setHymnal(m.hymns)) }, [listener.status, hymnal.length])
   const updateItem = (id: string, p: Partial<ServiceItem>) => setService(s => s.map(i => (i.id === id ? { ...i, ...p } : i)))
   // Text items are rebuilt from `source` when edited as a whole, so keep it in step.
@@ -818,7 +823,7 @@ function SlideGrid({ item, theme, liveIndex, previewIndex, onClick, onZoom, onRe
               {s.kind === 'audio' ? <div className="screen screen--small audio-thumb">♪ {s.name}</div> : <Screen slide={s} theme={theme} bg={item.bg} small />}
             </button>
             <span className="thumb__tools">
-              {(s.kind === 'text' || s.kind === 'title' || s.kind === 'countdown' || (s.kind === 'media' && /^(image|video)/.test(s.type))) && <button aria-label={`Edit slide ${i + 1}`} title="Edit this slide" onClick={() => onZoom(i, true)}><Icon name="pencil" size={14} /></button>}
+              {(s.kind === 'text' || s.kind === 'title' || s.kind === 'countdown' || s.kind === 'clock' || (s.kind === 'media' && /^(image|video)/.test(s.type))) && <button aria-label={`Edit slide ${i + 1}`} title="Edit this slide" onClick={() => onZoom(i, true)}><Icon name="pencil" size={14} /></button>}
               <button aria-label={`Expand slide ${i + 1}`} title="View large" onClick={() => onZoom(i)}><Icon name="expand" size={14} /></button>
               <button aria-label={`Remove slide ${i + 1}`} title="Remove this slide" onClick={() => onRemove(i)}><Icon name="trash" size={14} /></button>
             </span>

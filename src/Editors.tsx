@@ -4,6 +4,7 @@ import { BgLayer, Motion, Screen } from './Screen'
 import { BG_FX } from './motion'
 import type { MediaInfo } from './store'
 import { Dropdown, EffectPicker, Seg, Toggle } from './ui'
+import { Icon } from './icons'
 
 export function SongEditor({ song, onDone }: { song: Song; onDone: (s?: Song) => void }) {
   const [d, setD] = useState(song)
@@ -79,7 +80,6 @@ export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList
   })
   // An item can carry its own background (picked in the Backgrounds tab); it wins over the style's.
   const [keepItemBg, setKeepItemBg] = useState(!!item.bg)
-  const [presetName, setPresetName] = useState<string | null>(null) // non-null while naming a new preset
   const [asDefault, setAsDefault] = useState(false)
   const set = (p: Partial<Theme>) => setT(prev => ({ ...prev, ...p }))
   const isNew = !themes.some(x => x.id === t.id)
@@ -104,24 +104,17 @@ export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList
     <div className="style-ed">
       <header className="ed-bar">
         <input className="ed-bar__name" value={t.name} onChange={e => set({ name: e.target.value })} aria-label="Style name" placeholder="Style name" />
-        {presetName === null && (!isNew || (users && themes.length > 1)) && (
-          <Dropdown align="right" label={<span className="sr-only">More style actions</span>} items={[
-            ...(!isNew ? [{ label: 'Save as a new preset…', onSelect: () => setPresetName('') }] : []),
+        {(!isNew || (users && themes.length > 1)) && (
+          <Dropdown align="right" label={<><Icon name="more" size={16} /><span className="sr-only">More style actions</span></>} items={[
+            // The name field above is the preset's name: rename it there, then save. The style being edited stays as it was.
+            ...(!isNew ? [{ label: 'Save as a new preset', onSelect: () => {
+              const was = themes.find(x => x.id === t.id)?.name, name = t.name.trim() || was || 'Preset'
+              save({ ...t, id: uid(), name: name === was ? `${name} copy` : name })
+            } }] : []),
             ...(users && themes.length > 1 ? [{ label: 'Delete this style', danger: true, onSelect: () => onDelete(t.id) }] : []),
           ]} />
         )}
-        {presetName !== null ? (
-          // Naming a preset happens right here, so saving the current look takes one name and one click.
-          <form className="preset-form" onSubmit={e => { e.preventDefault(); if (presetName.trim()) save({ ...t, id: uid(), name: presetName.trim() }) }}>
-            <input className="field field--sm" autoFocus value={presetName} onChange={e => setPresetName(e.target.value)} onKeyDown={e => e.key === 'Escape' && setPresetName(null)} placeholder="Preset name, e.g. Easter" aria-label="Preset name" maxLength={40} />
-            <button type="button" className="btn btn--ghost btn--sm" onClick={() => setPresetName(null)}>Back</button>
-            <button className="btn btn--primary btn--sm" disabled={!presetName.trim()}>Save preset</button>
-          </form>
-        ) : (
-          <>
         <button className="btn btn--ghost btn--sm" onClick={onClose}>Cancel</button>
-          </>
-        )}
       </header>
 
       <div className="style-ed__body">
