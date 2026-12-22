@@ -201,6 +201,7 @@ export default function App() {
   }
   // What Listen last showed: "next verse" in the same chapter updates that slide instead of adding another.
   const heardItem = useRef<{ id: string; chapter: string }>(undefined)
+  const verseAsk = useRef(0) // the latest verse asked for: a slower, earlier one that loads after it is dropped
   const [goLiveSoon, setGoLiveSoon] = useState<string | { id: string; index: number }>()
   useEffect(() => { const g = typeof goLiveSoon === 'string' ? { id: goLiveSoon, index: 0 } : goLiveSoon; if (g && service.some(i => i.id === g.id)) { goLive(g.id, g.index); setGoLiveSoon(undefined) } }, [service, goLiveSoon]) // eslint-disable-line react-hooks/exhaustive-deps
   // Live listening puts spotted verses and quotes in Preview, ready to take live.
@@ -236,6 +237,7 @@ export default function App() {
       if (settings.listenLive) setGoLiveSoon({ id, index })
     },
     onVerse: async ref => {
+      const ask = ++verseAsk.current
       // Inside the passage already up (a whole chapter, say): move the highlight to that verse instead of replacing it.
       const p = /^(.+?) (\d+):(\d+)/.exec(ref)
       const host = [previewAt?.itemId, liveAt?.itemId].map(id => service.find(i => i.id === id)).find(i => i && p && verseSlide(i, p[1], +p[2], +p[3]) >= 0)
@@ -253,6 +255,7 @@ export default function App() {
       // The whole chapter, at the verse said: "next verse", "verse 14" or the operator's next slide carry on from there.
       const chapter = ref.replace(/:.*/, '')
       const r = await lookup(chapter, tr, per)
+      if (ask !== verseAsk.current) return // another verse was asked for while this one loaded
       const at = r && p ? verseSlide({ slides: r.slides } as ServiceItem, r.title.replace(/ \d+$/, ''), +p[2], +p[3]) : 0
       if (!r || at < 0) {
         // Asked for a chapter or verse past the end: say where it ends, and leave the screen as it is.
@@ -260,6 +263,7 @@ export default function App() {
         if (!want) return
         const last = CHAPTERS[BOOKS.indexOf(want.book)]
         const verses = want.chapter <= last ? await chapterVerses(tr.id, want.book.id, want.chapter) : null
+        if (ask !== verseAsk.current) return
         const note = want.chapter > last ? `${want.book.name} has ${last} chapters, there’s no chapter ${want.chapter}`
           : verses && want.from && want.from > verses.length ? `${want.book.name} ${want.chapter} ends at verse ${verses.length}, there’s no verse ${want.from}` : ''
         if (note) {
