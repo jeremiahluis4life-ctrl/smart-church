@@ -288,7 +288,7 @@ export default function App() {
       if (id && service.some(i => i.id === id)) { goLive(id, previewAt?.itemId === id ? previewAt.index : 0); notify('Heard “show”, it’s live') }
     },
     onQuote: q => {
-      const id = showScripture({ kind: 'text', title: `Quote · ${q.author}`, slides: [{ kind: 'text', text: `“${q.text.replace(/^["“]|["”]$/g, '')}”`, cite: `${q.author}${q.source ? `, ${q.source}` : ''}` }] }, false)
+      const id = showScripture({ kind: 'text', title: `Quote · ${q.author}`, slides: [{ kind: 'text', text: `“${q.text.replace(/^["“]|["”]$/g, '')}”`, cite: `${q.author}${q.source && !/^(unknown|n\/?a|none|-+)$/i.test(q.source.trim()) ? `, ${q.source}` : ''}` }] }, false) // the AI writes "Unknown" when it has no source
       if (id && settings.listenLive) setGoLiveSoon(id)
       notify(settings.listenLive ? `Heard a quote by ${q.author}, it’s live` : `Heard a quote by ${q.author}, it’s in Preview`)
     },
