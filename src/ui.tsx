@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, useLayoutEffect } from 'react'
 import { createPortal } from 'react-dom'
 import type { TitleLayout, TitleLook, TitlePlace } from './data'
-import { AnimatedText, BG_FX, Background as MotionBg, TEXT_FX } from './motion'
-import { Icon } from './icons'
+import { AnimatedText, BG_FX, Background as MotionBg, type Paid, TEXT_FX } from './motion'
+import { ask, lookOf } from './plan'
+import { Tag } from './Plans'
+import { Icon, type IconName } from './icons'
+import { bubble, useBubble } from './bubble'
 import { useProgress } from './store'
 
 /** Segmented control. Used everywhere instead of native selects and sliders. */
@@ -13,8 +16,9 @@ export function Seg<T extends string | number>({ value, options, onChange, label
   label: string
   full?: boolean
 }) {
+  const box = useBubble<HTMLDivElement>()
   return (
-    <div className={`segmented ${full ? 'segmented--full' : ''}`} role="radiogroup" aria-label={label}>
+    <div ref={box} className={`segmented has-pill ${full ? 'segmented--full' : ''}`} role="radiogroup" aria-label={label}>
       {options.map(o => {
         const v = typeof o === 'object' ? o.value : o
         const text = typeof o === 'object' ? o.label : String(o)
@@ -24,6 +28,7 @@ export function Seg<T extends string | number>({ value, options, onChange, label
           </button>
         )
       })}
+      <i className="bubble" aria-hidden="true" />
     </div>
   )
 }
@@ -32,6 +37,17 @@ type Look = TitleLook & { layout: TitleLayout }
 /** Effect, background and layout for a title, shared by the Titles tab and the slide editor. Thumbnails animate on hover. */
 const PLACES = (['top', 'middle', 'bottom'] as const).flatMap(r => (['left', 'center', 'right'] as const).map(c => `${r}-${c}` as TitlePlace))
 const TEXT_COLORS = ['#ffffff', '#ffe08a', '#ffb37a', '#7dd3c8', '#9cc8ff', '#111111']
+
+/** A sample is only made while it is on or near the screen: all of them at once froze the page for seconds. */
+function Sample({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLSpanElement>(null), [near, setNear] = useState(false)
+  useEffect(() => {
+    const eye = new IntersectionObserver(([e]) => setNear(e.isIntersecting), { root: ref.current!.closest('.mpick'), rootMargin: '0px 120px' })
+    eye.observe(ref.current!)
+    return () => eye.disconnect()
+  }, [])
+  return <span ref={ref} className="mpick__thumb">{near && children}</span>
+}
 
 /** The text effect strip: real moving samples, so you see each effect before picking it. `none` adds a No effect tile. */
 export function EffectPicker({ value, onChange, none, sample = 'He is risen' }: { value?: string; onChange: (id: string | undefined) => void; none?: boolean; sample?: string }) {
@@ -44,8 +60,9 @@ export function EffectPicker({ value, onChange, none, sample = 'He is risen' }: 
         </button>
       )}
       {TEXT_FX.map(p => (
-        <button key={p.id} type="button" role="radio" aria-checked={p.id === value} className="mpick__btn" onClick={() => onChange(p.id)}>
-          <span className="mpick__thumb"><AnimatedText text={sample} fxId={p.id} size={12} loop /></span>
+        <button key={p.id} type="button" role="radio" aria-checked={p.id === value} className="mpick__btn" onClick={() => { const f = lookOf(p); if (!f || ask(f)) onChange(p.id) }}>
+          {lookOf(p) && <Tag f={lookOf(p)!} />}
+          <Sample><AnimatedText text={sample} fxId={p.id} size={10} loop /></Sample>
           <span className="mpick__name">{p.name}</span>
         </button>
       ))}
@@ -54,13 +71,14 @@ export function EffectPicker({ value, onChange, none, sample = 'He is risen' }: 
 }
 
 export function TitleStyle({ value, onChange }: { value: Look; onChange: (v: Look) => void }) {
-  const strip = (label: string, items: { id: string; name: string }[], on: string | undefined, pick: (id: string) => void, thumb: (id: string) => ReactNode) => (
+  const strip = (label: string, items: { id: string; name: string; plan?: Paid }[], on: string | undefined, pick: (id: string) => void, thumb: (id: string) => ReactNode) => (
     <>
       <span className="label">{label}</span>
       <div className="mpick" role="radiogroup" aria-label={label}>
         {items.map(p => (
-          <button key={p.id} type="button" role="radio" aria-checked={p.id === on} className="mpick__btn" onClick={() => pick(p.id)}>
-            <span className="mpick__thumb">{thumb(p.id)}</span>
+          <button key={p.id} type="button" role="radio" aria-checked={p.id === on} className="mpick__btn" onClick={() => { const f = lookOf(p); if (!f || ask(f)) pick(p.id) }}>
+            {lookOf(p) && <Tag f={lookOf(p)!} />}
+            <Sample>{thumb(p.id)}</Sample>
             <span className="mpick__name">{p.name}</span>
           </button>
         ))}
@@ -125,7 +143,12 @@ export function Resizer({ value, min, max, onChange, onReset, side, label }: {
 
 /** On/off switch for yes/no settings. */
 export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
-  return <button type="button" role="switch" aria-checked={checked} aria-label={label} className={`toggle ${checked ? 'is-on' : ''}`} onClick={() => onChange(!checked)}><span /></button>
+  const box = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    const el = box.current!, on = () => +(el.getAttribute('aria-checked') === 'true')
+    return bubble(el, el.firstElementChild as HTMLElement, { spots: () => [{ l: 3, w: 20 }, { l: 21, w: 20 }], on, pick: () => el.click() })
+  }, [])
+  return <button ref={box} type="button" role="switch" aria-checked={checked} aria-label={label} className={`toggle ${checked ? 'is-on' : ''}`} onClick={() => onChange(!checked)}><span /></button>
 }
 
 /** Custom dropdown with keyboard support (↑ ↓ Enter Esc). */
@@ -140,6 +163,7 @@ export function Dropdown({ label, items, align = 'left', wide }: {
   const [pos, setPos] = useState<React.CSSProperties>({})
   const root = useRef<HTMLDivElement>(null)
   const menu = useRef<HTMLUListElement>(null)
+  const glow = useRef<HTMLLIElement>(null)
 
   // The menu lives on <body> so panel edges can't clip it; place it by the button and keep it inside the window.
   const place = useCallback(() => {
@@ -163,6 +187,14 @@ export function Dropdown({ label, items, align = 'left', wide }: {
     addEventListener('scroll', follow, true)
     return () => { removeEventListener('resize', place); removeEventListener('scroll', follow, true) }
   }, [open, place])
+  // One highlight glides from item to item. It starts on the current choice, without gliding there.
+  useLayoutEffect(() => {
+    const item = menu.current?.querySelector<HTMLElement>('.is-focus')?.parentElement, g = glow.current
+    if (!g) return
+    if (!open || !item) { g.style.height = ''; return }
+    if (!g.style.height) { g.style.transition = 'none'; requestAnimationFrame(() => { g.style.transition = '' }) }
+    g.style.height = `${item.offsetHeight}px`; g.style.transform = `translateY(${item.offsetTop}px)`
+  }, [open, focus])
   const id = useId()
   const actions = items.filter(i => i !== 'divider')
 
@@ -190,19 +222,20 @@ export function Dropdown({ label, items, align = 'left', wide }: {
   let n = -1
   return (
     <div className="dropdown" ref={root} onKeyDown={onKey}>
-      <button type="button" className="dropdown__btn" aria-haspopup="menu" aria-expanded={open} aria-controls={id} onClick={() => { setOpen(o => !o); setFocus(0) }}>
+      <button type="button" className="dropdown__btn" aria-haspopup="menu" aria-expanded={open} aria-controls={id} onClick={() => { setOpen(o => !o); setFocus(Math.max(0, actions.findIndex(a => a.active))) }}>
         <span className="dropdown__label">{label}</span> <Icon name="chevronDown" size={14} className="dropdown__chev" />
       </button>
       {createPortal(<ul id={id} ref={menu} role="menu" style={pos} onKeyDown={onKey} className={`dropdown__menu dropdown__menu--portal ${open ? 'is-open' : ''}`}>
+        <li ref={glow} className="dropdown__glow" role="none" />
         {items.map((it, i) => {
           if (it === 'divider') return <li key={i} className="dropdown__div" role="separator" />
           n++
           const idx = n
           return (
-            <li key={i} role="none">
+            <li key={i} role="none" className="dropdown__item" style={{ '--i': Math.min(i, 8) } as React.CSSProperties}>
               <button type="button" role="menuitem" tabIndex={open ? 0 : -1} className={`${idx === focus ? 'is-focus' : ''} ${it.active ? 'is-active' : ''} ${it.danger ? 'is-danger' : ''}`}
                 onMouseEnter={() => setFocus(idx)} onClick={() => { it.onSelect(); setOpen(false) }}>
-                {it.label}
+                {it.label}{it.active && <Icon name="check" size={16} className="dropdown__tick" />}
               </button>
             </li>
           )
@@ -243,6 +276,18 @@ export function Sheet({ open, title, onClose, children }: { open: boolean; title
   )
 }
 
+/** Every problem looks the same: what's wrong (first line), then what to do about it. */
+export function Alert({ icon, text, onClose }: { icon: IconName; /** "Title\nWhat to do" */ text: string; onClose?: () => void }) {
+  const [title, tip] = text.split('\n')
+  return (
+    <div className="alert" role="alert">
+      <span className="alert__icon"><Icon name={icon} size={18} /></span>
+      <div className="alert__text"><strong>{title}</strong>{tip && <p>{tip}</p>}</div>
+      {onClose && <button className="alert__close" onClick={onClose} aria-label="Close"><Icon name="x" size={16} /></button>}
+    </div>
+  )
+}
+
 export type Toast = { msg: string; action?: { label: string; run: () => void } }
 export function useToast() {
   const [toast, setToast] = useState<Toast | null>(null)
@@ -261,12 +306,15 @@ export function useToast() {
   return [notify, view] as const
 }
 
-/** Thin bar under the top bar + label, for any long-running job. */
+/** Every progress bar: a tube with liquid moving in it. `p` is 0 to 1; NaN while nobody knows how long it takes. */
+export const Liquid = ({ p }: { p: number }) => <span className={`liquid ${isNaN(p) ? 'is-moving' : p > 0 ? '' : 'is-empty'}`} aria-hidden="true"><i style={{ '--p': isNaN(p) ? 0.3 : Math.min(1, p) } as React.CSSProperties} /></span>
+
+/** Slim bar under the top bar + label, for any long-running job. */
 export function ProgressBar() {
   const p = useProgress()
   return (
     <div className={`progress ${p ? 'is-on' : ''}`} role="progressbar" aria-label={p?.label} aria-valuenow={p && !isNaN(p.value) ? Math.round(p.value * 100) : undefined} aria-valuemin={0} aria-valuemax={100}>
-      <div className={`progress__bar ${p && isNaN(p.value) ? 'is-indeterminate' : ''}`} style={{ transform: `scaleX(${p && !isNaN(p.value) ? p.value : 0.3})` }} />
+      {p && <Liquid p={p.value} />}
       {p && <span className="progress__label">{p.label}{!isNaN(p.value) && p.value < 1 ? ` · ${Math.round(p.value * 100)}%` : ''}</span>}
     </div>
   )
@@ -286,7 +334,7 @@ export function Preloader({ steps }: { steps: boolean[] }) {
   return (
     <div className={`preloader ${ready ? 'is-done' : ''}`} aria-hidden={ready}>
       <div className="preloader__mark">SMΛT Church</div>
-      <div className="preloader__track"><div style={{ transform: `scaleX(${(done + 0.4) / (steps.length + 0.4)})` }} /></div>
+      <div className="preloader__track"><Liquid p={(done + 0.4) / (steps.length + 0.4)} /></div>
     </div>
   )
 }

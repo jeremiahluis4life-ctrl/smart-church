@@ -40,7 +40,7 @@ export async function api(req, res, port) {
   if (url.pathname === '/api/events') {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' })
     res.write(': hi\n\n')
-    if (last) res.write(`event: live\ndata: ${JSON.stringify(last)}\n\n`)
+    if (last) res.write(`event: live\ndata: ${JSON.stringify({ ...last, now: Date.now() })}\n\n`) // now: so a device whose clock is wrong can correct for it
     clients.add(res)
     const ping = setInterval(() => res.write(': ping\n\n'), 20_000)
     req.on('close', () => { clients.delete(res); clearInterval(ping) })
@@ -55,7 +55,7 @@ export async function api(req, res, port) {
     // Two presenter windows: keep the newest change, drop the other's periodic resends.
     if ((live?.changedAt ?? 0) < (last?.changedAt ?? 0)) return send(res, 200), true
     last = live
-    broadcast('live', last)
+    broadcast('live', { ...last, now: Date.now() })
     return send(res, 200), true
   }
   if (url.pathname === '/api/info') {

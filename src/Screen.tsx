@@ -1,5 +1,5 @@
 import { AnimatedText, Background as MotionBg, FxText } from './motion'
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { isScriptureLabel, TITLE_BG, youtubeEmbed, type Background, type LogoPosition, type Slide, type Theme, type Transition } from './data'
 import { mmss, useCamera, useMediaUrl, useNow, type Corner, type Live, type Mode } from './store'
 
@@ -13,6 +13,8 @@ type Props = {
   alertPlace?: Live['alertPlace']
   alertSize?: Live['alertSize']
   startedAt?: number
+  /** When the live background went up. */
+  bgSince?: number
   transition?: Transition
   video?: Live['video']
   logoId?: string
@@ -21,52 +23,66 @@ type Props = {
   videoControls?: boolean
   churchName?: string
   small?: boolean
-  /** Show a title's final frame, in the Plain look, with no motion (the stage display). */
-  still?: boolean
   corner?: Corner | null
 }
 
 /** One slide as the congregation sees it. Used for the projector, the monitors and every thumbnail. */
-export function Screen({ slide, theme, bg, mode = 'normal', alert, alertStyle = 'banner', alertPlace = 'bottom', alertSize = 'm', startedAt, transition = 'fade', video, logoId, logoPosition = 'top-right', logoSize = 100, videoControls = true, churchName = 'SMΛT Church', small, still, corner }: Props) {
+export function Screen({ slide, theme, bg, mode = 'normal', alert, alertStyle = 'banner', alertPlace = 'bottom', alertSize = 'm', startedAt, bgSince, transition = 'fade', video, logoId, logoPosition = 'top-right', logoSize = 100, videoControls = true, churchName = 'SMΛT Church', small, corner }: Props) {
   const clockish = slide?.kind === 'countdown' || slide?.kind === 'clock'
-  const now = useNow(clockish) // thumbnails too, or Preview shows the time the slide appeared
+  const now = useNow(clockish, 250) // thumbnails too, or Preview shows the time the slide appeared; often, so every screen changes digit together
   // A corner logo is a watermark over the slide; only the large centre logo replaces it.
   const fullLogo = mode === 'logo' && logoPosition === 'center'
   const hideText = mode !== 'normal' && !(mode === 'logo' && !fullLogo)
   const logoUrl = useMediaUrl(mode === 'logo' ? logoId : undefined)
-  const title = slide?.kind === 'title' ? (still && !slide.fx ? { ...slide, preset: 'plain' as const } : slide) : null
+  const title = slide?.kind === 'title' ? slide : null
   // A title keeps one element while its words are edited (no replay per keystroke) and gets a new one on every take.
-  const textKey = title ? 't' + startedAt : slide?.kind === 'text' || slide?.kind === 'media' ? (slide.text ?? slide.kind) + (theme.fx ?? '') + (theme.fxLoop ? 'l' : '') : slide?.kind
-  const titleBg = title && (still && (!bg || bg.type === 'motion') ? TITLE_BG.plain : bg ?? TITLE_BG[title.preset])
+  const textKey = title ? 't' + startedAt : slide?.kind === 'text' || slide?.kind === 'media' ? (slide.text ?? slide.kind) + (theme.fx ?? '') + (theme.fxLoop ? 'l' : '') : slide && slide.kind + (theme.fx ?? '')
+  const titleBg = title && (bg ?? TITLE_BG[title.preset])
   // A lower-third title sits at the bottom, so a message banner moves up out of its way.
   const place = title?.layout === 'lower' ? 'top' : alertPlace
 
+  const words = (text: string) => (theme.fx && text ? <FxText text={text} fxId={theme.fx} loop={!!theme.fxLoop} /> : text) // the style's text effect, on whatever the slide says
   const textRef = useFitText(title ? `${textKey}|${title.text}` : textKey, theme, !!title)
+  // Every copy of a live slide (Live, Preview, expanded, projector) plays its text effect from the moment it went live, so they move together.
+  const box = useRef<HTMLDivElement>(null)
+  const inStep = (el: Element | null | undefined, since?: number) => {
+    const age = since ? Date.now() - since : 0
+    if (age > 0) for (const a of el?.getAnimations({ subtree: true }) ?? []) if (a instanceof CSSAnimation && a.playState !== 'paused') a.startTime = performance.now() - age // age 0 or less: not live, just play it, never hold the words back
+  }
+  const bgKey = `${title?.preset}${title?.bgfx}${JSON.stringify(bg ?? theme.bg)}${mode === 'black'}`
+  const moving = () => box.current?.querySelectorAll(':scope > .bg, :scope > .ms-bg').forEach(e => inStep(e, bgSince))
+  useLayoutEffect(() => inStep(textRef.current, startedAt), [startedAt])
+  useLayoutEffect(moving, [bgSince, bgKey])
+  useEffect(() => { // a window that was hidden or minimised had its animations paused
+    const back = () => { if (!document.hidden) requestAnimationFrame(() => { inStep(textRef.current, startedAt); moving() }) }
+    document.addEventListener('visibilitychange', back)
+    return () => document.removeEventListener('visibilitychange', back)
+  })
   return (
-    <div className={`screen tr-${transition} ${small ? 'screen--small' : ''} ${title ? 'screen--title' : ''} ${still ? 'screen--still' : ''}`} style={{ color: theme.color }}>
-      {mode !== 'black' && title?.bgfx && !bg ? <MotionBg key={title.bgfx} bgId={title.bgfx} /> : mode !== 'black' && <BgLayer key={title?.preset} bg={titleBg || (bg ?? theme.bg)} dim={title && bg && !still ? Math.max(theme.dim, 0.45) : theme.dim} blur={theme.blur} small={small} />}
+    <div ref={box} className={`screen tr-${transition} ${small ? 'screen--small' : ''} ${title ? 'screen--title' : ''}`} style={{ color: theme.color }}>
+      {mode !== 'black' && title?.bgfx && !bg ? <MotionBg key={title.bgfx} bgId={title.bgfx} /> : mode !== 'black' && <BgLayer key={title?.preset} bg={titleBg || (bg ?? theme.bg)} dim={title && bg ? Math.max(theme.dim, 0.45) : theme.dim} blur={theme.blur} small={small} since={bgSince} />}
       {mode !== 'black' && !fullLogo && slide && <SlideMedia slide={slide} small={small} video={video} videoControls={videoControls} />}
 
       <div key={textKey} ref={textRef} className={`screen__text ${title ? `is-title tp-${title.preset} lay-${title.layout} has-shadow` : `pos-${theme.position} font-${theme.font} size-${theme.size} ${theme.shadow ? 'has-shadow' : ''} ${theme.outline ? 'has-outline' : ''} ${theme.textSize ? 'has-fs' : ''}`} ${hideText ? 'is-hidden' : ''}`}
         style={title ? titleStyle(title) : { textAlign: theme.align, alignItems: theme.align === 'left' ? 'flex-start' : 'center', ...(theme.textSize ? { '--fs': `${theme.textSize}cqw`, '--cs': theme.textSize / 4.6 } : {}) } as CSSProperties}>
         {title && (title.fx ? <AnimatedText text={title.text.trim()} fxId={title.fx} size={(title.layout === 'lower' ? 4.6 : 8) * (title.scale ?? 1)} loop={!!title.loop} /> : <TitleText slide={title} />)}
-        {slide?.kind === 'media' && slide.text && <p>{slide.text}</p>}
+        {slide?.kind === 'media' && slide.text && <p>{words(slide.text)}</p>}
         {slide?.kind === 'text' && (
           <>
-            <p>{theme.fx ? <FxText text={slide.text} fxId={theme.fx} loop={!!theme.fxLoop} /> : slide.text}</p>
+            <p>{words(slide.text)}</p>
             {slide.cite ? <cite>{slide.cite}</cite> : isScriptureLabel(slide.label) && <cite>{slide.label}</cite>}
           </>
         )}
         {slide?.kind === 'countdown' && (
           <>
-            <span className="screen__sub">{slide.label}</span>
-            <strong className="screen__count">{mmss(countdownLeft(slide, startedAt ?? now, now))}</strong>
+            <span className="screen__sub">{words(slide.label)}</span>
+            <strong className="screen__count">{words(mmss(countdownLeft(slide, startedAt ?? now, now)))}</strong>
           </>
         )}
         {slide?.kind === 'clock' && (
           <>
-            {slide.label && <span className="screen__sub">{slide.label}</span>}
-            <strong className="screen__count">{new Date(now).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</strong>
+            {slide.label && <span className="screen__sub">{words(slide.label)}</span>}
+            <strong className="screen__count">{words(new Date(now).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}</strong>
           </>
         )}
       </div>
@@ -123,16 +139,17 @@ export function countdownLeft(slide: Extract<Slide, { kind: 'countdown' }>, star
   return (slide.seconds ?? (slide.minutes ?? 5) * 60) * 1000 - (now - startedAt)
 }
 
-export function BgLayer({ bg, dim = 0, blur = 0, small }: { bg: Background; dim?: number; blur?: number; small?: boolean }) {
+export function BgLayer({ bg, dim = 0, blur = 0, small, since }: { bg: Background; dim?: number; blur?: number; small?: boolean; since?: number }) {
   const url = useMediaUrl(bg.type === 'media' ? bg.mediaId : undefined)
-  const filter = blur ? `blur(${small ? blur / 4 : blur}px)` : undefined
+  const late = useMemo(() => joins(since && Date.now() - since), [url]) // eslint-disable-line react-hooks/exhaustive-deps
+  const filter = blur ? `blur(${blur * 0.08}cqw)` : undefined
   return (
     <div className="bg" aria-hidden="true">
       {bg.type === 'css' && <div className="bg__fill" style={{ background: bg.value, filter }} />}
       {bg.type === 'motion' && <Motion id={bg.id} paused={small} />}
       {bg.type === 'fx' && <div className={`bg__fill ${small ? 'is-paused' : ''}`}><MotionBg bgId={bg.id} /></div>}
       {bg.type === 'media' && url && (bg.mediaType.startsWith('video')
-        ? <video className="bg__fill bg__fit" src={url} autoPlay={!small} muted loop playsInline style={{ filter }} />
+        ? <video className="bg__fill bg__fit" src={url} autoPlay={!small} muted loop playsInline style={{ filter }} onLoadedMetadata={small || !since || !late ? undefined : e => seekTo(e.currentTarget, () => Date.now() - since)} />
         : <>
           {/* The whole picture shows; a soft blurred copy fills any space around it instead of cropping. */}
           <img className="bg__fill bg__backdrop" src={url} alt="" />
@@ -152,6 +169,26 @@ export function Motion({ id, paused }: { id: string; paused?: boolean }) {
   )
 }
 
+/** Put a video where the live one is. Finding the place takes a moment while the live one plays on, so it looks again and aims that much further ahead. */
+const seekTo = (v: HTMLVideoElement | null, ms: () => number | undefined, slack = 0.3, lead = 0, tries = 4) => {
+  const at = ms()
+  if (!v?.isConnected || at === undefined || at < 0 || v.readyState < 1) return
+  const len = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : Infinity, off = (at / 1000) % len - v.currentTime
+  if (Math.abs(off) <= slack || !tries) return
+  const ahead = tries < 4 ? lead + off : 0
+  v.addEventListener('seeked', () => setTimeout(seekTo, 400, v, ms, slack, ahead, tries - 1), { once: true })
+  v.currentTime = Math.max(0, (at / 1000 + ahead) % len)
+}
+/** Already playing elsewhere when this copy appeared (a projector opened late, the expanded view)? A video just taken live plays from its start instead, however long it needs to load. */
+const joins = (ms?: number) => (ms ?? 0) > 1000
+const videoMs = (v?: Live['video']) => (v?.from === undefined ? undefined : v.playing ? Date.now() - v.from : v.at ?? 0)
+/** Where the live YouTube video is. YouTube reports it a few times a second; kept in storage so a projector opened late, or a reload, joins there too. */
+const YT = 'sc1:youtube'
+const youtubeAt = (url: string) => {
+  try { const y = JSON.parse(localStorage.getItem(YT) ?? 'null'); if (y?.url === url && Date.now() - y.when < 5000) return Math.floor(y.at + (Date.now() - y.when) / 1000) } catch { /* nothing saved */ }
+  return 0
+}
+
 function SlideMedia({ slide, small, video, videoControls }: { slide: Slide; small?: boolean; video?: Live['video']; videoControls?: boolean }) {
   const url = useMediaUrl(slide.kind === 'media' ? slide.mediaId : undefined)
   const ref = useRef<HTMLVideoElement>(null)
@@ -159,16 +196,20 @@ function SlideMedia({ slide, small, video, videoControls }: { slide: Slide; smal
     const v = ref.current
     if (!v || small || !video) return
     v.muted = video.muted
-    if (video.playing) v.play().catch(() => {})
-    else v.pause()
-  }, [video?.playing, video?.muted, small, video])
-  useEffect(() => {
-    if (ref.current && !small) ref.current.currentTime = 0
-  }, [video?.token, small])
+    if (!video.playing) return v.pause()
+    const sound = () => { v.muted = video.muted }
+    // Browsers refuse sound in a window nobody has clicked yet (a reloaded projector). Keep the picture going, silently, until someone does.
+    v.play().catch(e => { if (e.name !== 'NotAllowedError') return; v.muted = true; v.play().catch(() => {}); addEventListener('pointerdown', sound, { once: true }) })
+    return () => removeEventListener('pointerdown', sound)
+  }, [video?.playing, video?.muted, small, !video, url]) // not `video` itself: a resend every 4 s would replay it
+  const now = useRef(video)
+  now.current = video
+  const late = useMemo(() => joins(videoMs(video)), [url]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!small) seekTo(ref.current, () => videoMs(now.current), video?.playing ? 0.4 : 0.05) }, [video?.token, video?.from, video?.at, video?.playing, small]) // Restart, Pause, Play
 
   if (slide.kind === 'media' && url)
     return slide.type.startsWith('video')
-      ? <video ref={ref} key={url} className="screen__media" src={url} autoPlay={!small && video?.playing !== false} muted={small || video?.muted} loop playsInline preload={small ? 'metadata' : 'auto'} />
+      ? <video ref={ref} key={url} className="screen__media" src={url} autoPlay={!small && video?.playing !== false} muted={small || video?.muted} loop playsInline preload={small ? 'metadata' : 'auto'} onLoadedMetadata={small || !late ? undefined : e => seekTo(e.currentTarget, () => videoMs(now.current))} />
       : <img className="screen__media" src={url} alt="" />
   if (slide.kind === 'camera') return <CameraVideo deviceId={slide.deviceId} className="screen__media" /> // thumbnails show the feed too, so you can check the shot before going live
   if (slide.kind === 'web')
@@ -180,7 +221,18 @@ function SlideMedia({ slide, small, video, videoControls }: { slide: Slide; smal
 /** A web page or YouTube video. YouTube follows the Live panel's Play / Pause / Restart / Mute. */
 function WebFrame({ url, name, small, video, controls }: { url: string; name: string; small?: boolean; video?: Live['video']; controls?: boolean }) {
   const ref = useRef<HTMLIFrameElement>(null)
-  const src = youtubeEmbed(url, { muted: small || video?.muted, controls: controls && !small })
+  const [from] = useState(() => (!small && video ? youtubeAt(url) : 0))
+  const embed = youtubeEmbed(url, { muted: small || video?.muted, controls: controls && !small }), src = from && embed !== url ? `${embed}&start=${from}` : embed
+  useEffect(() => {
+    if (small || !video) return
+    const hear = (e: MessageEvent) => {
+      if (e.source !== ref.current?.contentWindow || ref.current?.closest('.lightbox') || typeof e.data !== 'string') return
+      try { const at = JSON.parse(e.data).info?.currentTime; if (typeof at === 'number') localStorage.setItem(YT, JSON.stringify({ url, at, when: Date.now() })) } catch { /* not from YouTube */ }
+    }
+    const frame = ref.current
+    addEventListener('message', hear)
+    return () => { removeEventListener('message', hear); if (!frame?.closest('.lightbox')) localStorage.removeItem(YT) }
+  }, [url, small, !video])
   const send = useCallback(() => {
     const yt = (func: string, args: unknown[] = []) => ref.current?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args }), '*')
     if (small || !video) return
@@ -190,7 +242,7 @@ function WebFrame({ url, name, small, video, controls }: { url: string; name: st
   const token = video?.token
   useEffect(() => { if (token) ref.current?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func: 'seekTo', args: [0, true] }), '*') }, [token])
   useEffect(send, [send])
-  return <iframe ref={ref} className={`screen__media ${small || !controls ? 'is-thumb' : ''}`} src={src} onLoad={() => setTimeout(send, 800)} title={name} allow="autoplay; fullscreen" sandbox="allow-scripts allow-same-origin allow-presentation" tabIndex={small ? -1 : undefined} />
+  return <iframe ref={ref} className={`screen__media ${small || !controls ? 'is-thumb' : ''}`} src={src} onLoad={() => { ref.current?.contentWindow?.postMessage('{"event":"listening"}', '*'); setTimeout(send, 800) }} title={name} allow="autoplay; fullscreen" sandbox="allow-scripts allow-same-origin allow-presentation" tabIndex={small ? -1 : undefined} />
 }
 
 function CameraVideo({ deviceId, className = 'bg__fill', style }: { deviceId: string; className?: string; style?: React.CSSProperties }) {

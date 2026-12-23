@@ -164,7 +164,12 @@ export type Live = {
   startedAt: number // when the current slide went live; drives countdowns
   serviceStart?: number
   transition: Transition
-  video: { playing: boolean; token: number; muted: boolean }
+  /** from: when it would have been at 0:00, so any screen can work out where it is now; at: how far in it was (ms) when paused. */
+  video: { playing: boolean; token: number; muted: boolean; from?: number; at?: number }
+  /** When this background went up; every screen moves it from then. */
+  bgSince?: number
+  /** The presenter computer's time when the server sent this. */
+  now?: number
   logoId?: string
   logoPosition?: LogoPosition
   logoSize?: number
@@ -215,13 +220,22 @@ export function useLive(): Live | null {
     const on = (e: MessageEvent<Live>) => take(e.data)
     channel?.addEventListener('message', on)
     const es = new EventSource('/api/events')
-    es.addEventListener('live', e => take(JSON.parse((e as MessageEvent).data)))
+    es.addEventListener('live', e => take(onMyClock(JSON.parse((e as MessageEvent).data))))
     return () => {
       channel?.removeEventListener('message', on)
       es.close()
     }
   }, [])
   return live
+}
+
+/** Another device's clock can be minutes off: move the times it was sent onto its own clock, or its timers and videos would not match. */
+export function onMyClock(l: Live, here = Date.now()): Live {
+  const off = l.now ? here - l.now : 0
+  if (Math.abs(off) < 1000) return l
+  const add = (t?: number) => t && t + off
+  return { ...l, startedAt: l.startedAt + off, serviceStart: add(l.serviceStart), bgSince: add(l.bgSince), video: { ...l.video, from: add(l.video.from) },
+    corner: l.corner && { ...l.corner, startedAt: l.corner.startedAt + off }, stageSlide: l.stageSlide && { ...l.stageSlide, startedAt: l.stageSlide.startedAt + off } }
 }
 
 /** Commands from the phone remote, Stream Deck/Companion or another machine (via the local server). */
@@ -249,14 +263,14 @@ export function useOnline() {
 }
 
 /** Re-render every second (clocks, countdowns, on-air timer). */
-export function useNow(active = true) {
-  const [now, setNow] = useState(Date.now())
+export function useNow(active = true, every = 1000) {
+  const [, setNow] = useState(0)
   useEffect(() => {
     if (!active) return
-    const t = setInterval(() => setNow(Date.now()), 1000)
+    const t = setInterval(() => setNow(Date.now()), every)
     return () => clearInterval(t)
-  }, [active])
-  return now
+  }, [active, every])
+  return Date.now() // fresh on every render: a stored time was up to a second old, or from before a countdown even began
 }
 
 export const mmss = (ms: number) => {

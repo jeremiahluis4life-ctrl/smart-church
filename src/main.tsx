@@ -12,6 +12,9 @@ const syncHidden = () => document.documentElement.classList.toggle('doc-hidden',
 document.addEventListener('visibilitychange', syncHidden)
 syncHidden()
 
+// A file dropped where nothing takes it must not make the browser leave the app and open the file. Media sets its own effect after this.
+for (const type of ['dragover', 'drop'] as const) addEventListener(type, e => { if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'none' } })
+
 const view = new URLSearchParams(location.search).get('view')
 const views = { output: [Output, 'Projector'], stage: [Stage, 'Stage'], lower: [Lower, 'Lower third'], remote: [Remote, 'Remote'] } as const
 const [View, name] = views[view as keyof typeof views] ?? [App, '']

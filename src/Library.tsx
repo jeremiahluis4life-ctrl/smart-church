@@ -1,8 +1,12 @@
+import type { PDFPageProxy } from 'pdfjs-dist'
+import { withoutFooters } from './follow'
 import { createPortal } from 'react-dom'
 import type { Hymn } from './hymns'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiBibleTranslations, BOOKS, BUNDLED, CHAPTERS, findBooks, hasApiKey, lookup, offlineBible, onlineTranslations, parseRef, removeSaved, saveForOffline, savedTranslations, searchIn, storeImported, type Translation } from './bible'
 import { importBible } from './bibleImport'
+import { ask, lookOf } from './plan'
+import { MediaRoom, roomFor, Tag } from './Plans'
 import { Icon } from './icons'
 import { defaultTheme, formatDuration, gradients, importSongText, linesToText, makeTitle, MAX_IMAGE_MB, MAX_VIDEO_MB, type PdfLine, maskDuration, motions, parseDuration, scriptureSuggestions, songSlides, TITLE_MAX, uid, type Background, type ServiceItem, type Settings, type Song, type TitleLayout, type TitleLook } from './data'
 import { BgLayer, Motion } from './Screen'
@@ -147,6 +151,10 @@ function Bible({ showScripture, notify }: { showScripture: ShowScripture; notify
   const online = useOnline()
   const [q, setQ] = useState('')
   const [trId, setTrId] = useSaved('translation', 'KJV')
+  useEffect(() => { // changed by voice ("give us that in NIV")
+    const on = () => setTrId(JSON.parse(localStorage.getItem('sc1:translation') ?? '"KJV"'))
+    addEventListener('sc1:translation', on); return () => removeEventListener('sc1:translation', on)
+  }, [setTrId])
   const [per, setPer] = useSaved('versesPerSlide', 1)
   const [list, setList] = useState<Translation[]>(BUNDLED)
   const [result, setResult] = useState<Awaited<ReturnType<typeof lookup>> | 'loading'>(null)
@@ -296,7 +304,7 @@ function TranslationPicker({ list, value, online, onPick, onSaved, notify }: {
 
   const row = (t: Translation) => (
     <li key={t.id} className="tp__row">
-      <button className={`tp__pick ${t.id === value.id ? 'is-active' : ''}`} disabled={!t.offline && !t.source && !online} onClick={() => { onPick(t); setOpen(false) }}>
+      <button className={`tp__pick ${t.id === value.id ? 'is-active' : ''}`} disabled={!t.offline && !t.source && !online} onClick={() => { if (!t.offline && !ask('bibles')) return; onPick(t); setOpen(false) }}>
         <strong>{t.code}</strong><span>{t.name}{t.language !== 'English' ? ` · ${t.language}` : ''}</span>
         {t.id === value.id && <Icon name="check" />}
       </button>
@@ -304,7 +312,7 @@ function TranslationPicker({ list, value, online, onPick, onSaved, notify }: {
         <button className="icon-btn" aria-label={`Remove ${t.code} from this computer`} title="Remove" onClick={() => remove(t)}><Icon name="trash" /></button>
       )}
       {!t.offline && !t.source && online && (
-        <button className="icon-btn" aria-label={`Save ${t.code} for offline`} title="Save for offline" disabled={!!saving} onClick={() => save(t)}>
+        <button className="icon-btn" aria-label={`Save ${t.code} for offline`} title="Save for offline" disabled={!!saving} onClick={() => ask('bibles') && save(t)}>
           {saving === t.id ? <span className="spinner" /> : <Icon name="download" />}
         </button>
       )}
@@ -320,11 +328,11 @@ function TranslationPicker({ list, value, online, onPick, onSaved, notify }: {
         <div className="field-icon"><Icon name="search" /><input className="field" value={q} onChange={e => setQ(e.target.value)} placeholder="Search 1,500+ translations" aria-label="Search translations" autoFocus={open} /></div>
         {!!local.length && <><p className="tp__group"><Icon name="monitor" size={14} /> On this computer</p><ul>{local.map(row)}</ul></>}
         {!!licensed.length && <><p className="tp__group"><Icon name="bookmark" size={14} /> Licensed · API.Bible</p><ul>{licensed.map(row)}</ul></>}
-        {online ? !!remote.length && <><p className="tp__group"><Icon name="cloud" size={14} /> Online</p><ul>{remote.map(row)}</ul></> : <><p className="tp__group"><Icon name="cloud" size={14} /> Online</p><p className="muted tp__note">Connect to the internet for more translations. Bibles on this computer still work.</p></>}
+        {online ? !!remote.length && <><p className="tp__group"><Icon name="cloud" size={14} /> Online <Tag f="bibles" /></p><ul>{remote.map(row)}</ul></> : <><p className="tp__group"><Icon name="cloud" size={14} /> Online <Tag f="bibles" /></p><p className="muted tp__note">Connect to the internet for more translations. Bibles on this computer still work.</p></>}
         {!local.length && !licensed.length && (!online || !remote.length) && q && <p className="tp__empty">No translation matches “{q}”.</p>}
         {online && list.filter(t => !t.offline && !t.source && match(t)).length > 120 && <p className="muted tp__note">Keep typing to narrow the list.</p>}
         <div className="tp__foot">
-          <button className="btn btn--ghost btn--sm" onClick={() => file.current?.click()}><Icon name="folder" size={14} /> Import Bible file</button>
+          <button className="btn btn--ghost btn--sm" onClick={() => ask('importBible') && file.current?.click()}><Icon name="folder" size={14} /> Import Bible file <Tag f="importBible" /></button>
           {!hasApiKey() && <span className="muted">Add an API.Bible key in Settings › Bibles for AMP, NLT and more.</span>}
           <input ref={file} type="file" accept=".xml,.osis,.usfx,.json,application/xml,text/xml,application/json" hidden onChange={e => importFile(e.target.files?.[0])} />
         </div>
@@ -340,17 +348,22 @@ async function pdfLines(file: File) {
   const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise
   const out: PdfLine[] = []
   for (let p = 1; p <= pdf.numPages; p++) {
-    const { items } = await (await pdf.getPage(p)).getTextContent()
-    const rows = new Map<number, { x: number; s: string; h: number }[]>()
-    for (const it of items) {
-      if (!('str' in it) || !it.str.trim()) continue
-      const y = Math.round(it.transform[5])
-      rows.set(y, [...(rows.get(y) ?? []), { x: it.transform[4], s: it.str, h: it.height || Math.abs(it.transform[3]) }])
-    }
-    ;[...rows.entries()].sort((a, b) => b[0] - a[0]).forEach(([y, parts], i, all) => {
-      out.push({ text: parts.sort((a, b) => a.x - b.x).map(x => x.s).join(' ').replace(/\s+/g, ' ').trim(), h: Math.max(...parts.map(x => x.h)), gap: i ? all[i - 1][0] - y : Infinity })
-    })
+    out.push(...(await pageLines(await pdf.getPage(p))))
   }
+  return out
+}
+async function pageLines(page: PDFPageProxy) {
+  const out: PdfLine[] = []
+  const { items } = await page.getTextContent()
+  const rows = new Map<number, { x: number; s: string; h: number }[]>()
+  for (const it of items) {
+    if (!('str' in it) || !it.str.trim()) continue
+    const y = Math.round(it.transform[5])
+    rows.set(y, [...(rows.get(y) ?? []), { x: it.transform[4], s: it.str, h: it.height || Math.abs(it.transform[3]) }])
+  }
+  ;[...rows.entries()].sort((a, b) => b[0] - a[0]).forEach(([y, parts], i, all) => {
+    out.push({ text: parts.sort((a, b) => a.x - b.x).map(x => x.s).join(' ').replace(/\s+/g, ' ').trim(), h: Math.max(...parts.map(x => x.h)), gap: i ? all[i - 1][0] - y : Infinity })
+  })
   return out
 }
 // ---------------- Media (images, video, audio, PDF / PowerPoint) ----------------
@@ -359,7 +372,7 @@ async function importPdf(file: File, onPage: (i: number, n: number) => void) {
   const pdfjs = await import('pdfjs-dist')
   pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
   const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise
-  const ids: string[] = []
+  const ids: string[] = [], pages: string[][] = []
   for (let i = 1; i <= pdf.numPages; i++) {
     onPage(i, pdf.numPages)
     const page = await pdf.getPage(i)
@@ -372,8 +385,10 @@ async function importPdf(file: File, onPage: (i: number, n: number) => void) {
     const id = uid()
     await media.put({ id, name: `${file.name} · ${i}`, type: 'image/jpeg', blob, tag: 'pdf' })
     ids.push(id)
+    pages.push((await pageLines(page)).map(l => l.text)) // the page is a picture; its words let listening follow the presenter
   }
-  return ids
+  const words = withoutFooters(pages)
+  return ids.map((id, i) => ({ id, words: words[i] || undefined }))
 }
 
 function Media({ mediaList, setMediaList, addItem, notify, onApplyBg, onBrowseOnline }: {
@@ -385,15 +400,27 @@ function Media({ mediaList, setMediaList, addItem, notify, onApplyBg, onBrowseOn
   const [folder, setFolder] = useState<string | null>(null)
   const [extraFolders, setExtraFolders] = useSaved<string[]>('mediaFolders', [])
   const [naming, setNaming] = useState<null | { from?: string }>(null)
+  const [renaming, setRenaming] = useState<string | null>(null) // a file
+
+  // Anywhere in the window is close enough: a file dropped beside the box still lands here.
+  useEffect(() => {
+    const files = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files')
+    const over = (e: DragEvent) => { if (files(e)) { e.preventDefault(); e.dataTransfer!.dropEffect = 'copy'; setDrag(true) } }
+    const leave = (e: DragEvent) => { if (!e.relatedTarget) setDrag(false) }
+    const drop = (e: DragEvent) => { if (files(e)) { e.preventDefault(); setDrag(false); addFiles(e.dataTransfer!.files) } }
+    addEventListener('dragover', over); addEventListener('dragleave', leave); addEventListener('drop', drop)
+    return () => { removeEventListener('dragover', over); removeEventListener('dragleave', leave); removeEventListener('drop', drop) }
+  })
 
   const addFiles = async (files: FileList | null) => {
     const list = Array.from(files ?? [])
     for (const [i, f] of list.entries()) {
       const label = list.length > 1 ? `Importing ${i + 1} of ${list.length}: ${f.name}` : `Importing ${f.name}`
+      if (!(await roomFor(f.size))) return progress.set(null)
       try {
         if (f.type === 'application/pdf') {
-          const ids = await importPdf(f, (p, n) => progress.set({ label: `${f.name}: page ${p} of ${n}`, value: (p - 1) / n }))
-          addItem({ kind: 'pdf', title: f.name.replace(/\.pdf$/i, ''), slides: ids.map((id, k) => ({ kind: 'media', mediaId: id, name: `Slide ${k + 1}`, type: 'image/jpeg' })) })
+          const pages = await importPdf(f, (p, n) => progress.set({ label: `${f.name}: page ${p} of ${n}`, value: (p - 1) / n }))
+          addItem({ kind: 'pdf', title: f.name.replace(/\.pdf$/i, ''), slides: pages.map((p, k) => ({ kind: 'media', mediaId: p.id, name: `Slide ${k + 1}`, type: 'image/jpeg', words: p.words })) })
         } else if (/\.(pptx?|key)$/i.test(f.name)) {
           notify('For PowerPoint or Keynote, choose File › Export › PDF, then drop the PDF here.')
         } else if (/^(image|video|audio)\//.test(f.type)) {
@@ -416,14 +443,20 @@ function Media({ mediaList, setMediaList, addItem, notify, onApplyBg, onBrowseOn
   const isOnline = (m: MediaInfo) => m.tag === 'background'
   const folders = [...new Set([...extraFolders, ...all.map(m => m.folder).filter((f): f is string => !!f)])].sort((x, y) => x.localeCompare(y))
   const isAudio = (m: MediaInfo) => m.type.startsWith('audio')
-  // Audio lives in its own view; the others show pictures, video and documents.
-  const inView = all.filter(m => (view === 'audio' ? isAudio(m) : !isAudio(m) && (view === 'all' || (view === 'online') === isOnline(m))))
+  const inView = all.filter(m => view === 'all' || (view === 'audio' ? isAudio(m) : (view === 'online') === isOnline(m)))
   const shown = folder ? inView.filter(m => m.folder === folder) : inView
 
   const moveTo = async (m: MediaInfo, to: string | undefined) => {
     await media.patch(m.id, { folder: to })
     setMediaList(l => l.map(x => (x.id === m.id ? { ...x, folder: to } : x)))
     notify(to ? `Moved to “${to}”` : 'Moved out of the folder')
+  }
+  const rename = async (m: MediaInfo, raw: string) => {
+    setRenaming(null)
+    const base = raw.trim().slice(0, 80), name = base + (m.name.match(EXT)?.[0] ?? '') // the file type stays on, out of sight
+    if (!base || name === m.name) return
+    await media.patch(m.id, { name })
+    setMediaList(l => l.map(x => (x.id === m.id ? { ...x, name } : x)))
   }
   const remove = async (m: MediaInfo) => {
     const row = await media.get(m.id)
@@ -453,7 +486,7 @@ function Media({ mediaList, setMediaList, addItem, notify, onApplyBg, onBrowseOn
     notify(`Folder “${name}” deleted. ${items.length ? 'Its files are back in the main list.' : ''}`)
   }
   const add = (m: MediaInfo) => {
-    const title = m.name.replace(/\.[a-z0-9]{2,5}$/i, '')
+    const title = m.name.replace(EXT, '')
     addItem(m.type.startsWith('audio')
       ? { kind: 'audio', title, slides: [{ kind: 'audio', mediaId: m.id, name: m.name }] }
       : { kind: 'media', title, slides: [{ kind: 'media', mediaId: m.id, name: m.name, type: m.type }] })
@@ -462,7 +495,7 @@ function Media({ mediaList, setMediaList, addItem, notify, onApplyBg, onBrowseOn
   const tile = (m: MediaInfo) => {
     const kind = m.type.split('/')[0]
     return (
-      <li key={m.id} className="mtile" draggable onDragStart={e => { e.dataTransfer.setData('text/sc-media', m.id); e.dataTransfer.effectAllowed = 'move' }}>
+      <li key={m.id} className="mtile" draggable={renaming !== m.id} onDragStart={e => { e.dataTransfer.setData('text/sc-media', m.id); e.dataTransfer.effectAllowed = 'move' }}>
         <button className="mtile__thumb" onClick={() => add(m)} aria-label={`Add ${m.name} to the lineup`} title="Add to lineup">
           {kind === 'audio' ? <span className="mtile__audio"><Icon name="play" size={20} /></span> : <BgLayer bg={{ type: 'media', mediaId: m.id, mediaType: m.type }} small />}
           {kind !== 'image' && <span className="mtile__kind">{kind === 'video' ? 'Video' : 'Audio'}</span>}
@@ -470,9 +503,14 @@ function Media({ mediaList, setMediaList, addItem, notify, onApplyBg, onBrowseOn
           <span className="mtile__add"><Icon name="plus" size={16} /></span>
         </button>
         <div className="mtile__meta">
-          <span className="mtile__name" title={m.name}>{m.name.replace(/\.[a-z0-9]{2,5}$/i, '')}</span>
+          {renaming === m.id
+            ? <input className="mtile__name mtile__rename" autoFocus defaultValue={m.name.replace(EXT, '')} maxLength={80} aria-label={`New name for ${m.name}`} onFocus={e => e.target.select()} onBlur={e => rename(m, e.target.value)}
+                onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); else if (e.key === 'Escape') { e.currentTarget.value = ''; e.currentTarget.blur() } }} />
+            : isOnline(m) ? <span className="mtile__name" title={m.name}>{m.name.replace(EXT, '')}</span> // its name is also the credit to who made it
+            : <button className="mtile__name" title="Rename" onClick={() => setRenaming(m.id)}>{m.name.replace(EXT, '')}</button>}
           <span className="mtile__tools">
             <Dropdown align="right" label={<><Icon name="more" size={16} /><span className="sr-only">More for {m.name}</span></>} items={[
+              ...(isOnline(m) ? [] : [{ label: <><Icon name="pencil" size={14} /> Rename</>, onSelect: () => setRenaming(m.id) }]),
               ...(kind !== 'audio' ? [{ label: <><Icon name="image" size={14} /> Use as background</>, onSelect: () => onApplyBg({ type: 'media', mediaId: m.id, mediaType: m.type }) }, 'divider' as const] : []),
               ...folders.map(f => ({ label: <><Icon name="folder" size={14} /> Move to {f}</>, active: m.folder === f, onSelect: () => moveTo(m, f) })),
               ...(m.folder ? [{ label: 'Remove from folder', onSelect: () => moveTo(m, undefined) }] : []),
@@ -486,7 +524,7 @@ function Media({ mediaList, setMediaList, addItem, notify, onApplyBg, onBrowseOn
     )
   }
 
-  const section = (title: string, items: MediaInfo[], icon: 'monitor' | 'cloud') => !!items.length && (
+  const section = (title: string, items: MediaInfo[], icon: 'music' | 'monitor' | 'cloud') => !!items.length && (
     <section className="mgroup" key={title}>
       <h3><Icon name={icon} size={14} /> {title} <span className="muted">{items.length}</span></h3>
       <ul className="mgrid">{items.map(tile)}</ul>
@@ -505,15 +543,17 @@ function Media({ mediaList, setMediaList, addItem, notify, onApplyBg, onBrowseOn
 
   return (
     <>
-      <button className={`drop drop--compact ${drag ? 'is-over' : ''}`} onClick={() => file.current?.click()}
-        onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDrag(true) } }} onDragLeave={() => setDrag(false)}
-        onDrop={e => { e.preventDefault(); setDrag(false); addFiles(e.dataTransfer.files) }}>
-        <Icon name={view === 'audio' ? 'music' : 'download'} size={18} />
-        <span><strong>{view === 'audio' ? 'Add your own audio' : 'Add files'}</strong> or drop {view === 'audio' ? 'MP3, WAV or M4A' : 'them'} here{folder ? <> · into <b>{folder}</b></> : ''}</span>
+      <button className={`drop ${drag ? 'is-over' : ''}`} onClick={() => file.current?.click()}>
+        <span className="drop__files" aria-hidden="true">{(view === 'audio' ? ['music', 'music', 'music'] as const : ['image', 'play', 'music'] as const).map((n, i) => <i key={i}><Icon name={n} size={15} /></i>)}</span>
+        <span className="drop__text">
+          <strong>{drag ? 'Let go to add' : <>Drop {view === 'audio' ? 'audio' : 'files'} or <u>browse</u></>}</strong>
+          <span>{folder ? <>Goes into {folder}</> : view === 'audio' ? 'MP3, WAV or M4A' : 'Photo, video, audio, PDF'}</span>
+        </span>
       </button>
       <input ref={file} type="file" accept={view === 'audio' ? 'audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac' : 'image/*,video/*,audio/*,application/pdf,.ppt,.pptx,.key'} multiple hidden onChange={e => { addFiles(e.target.files); e.target.value = '' }} />
 
       <Seg label="Show" full value={view} onChange={setView} options={[{ value: 'all', label: 'All' }, { value: 'local', label: 'This computer' }, { value: 'online', label: 'Online' }, { value: 'audio', label: 'Audio' }]} />
+      <MediaRoom count={mediaList.length} />
 
       <div className="folders" role="list" aria-label="Folders">
         <button role="listitem" className={`folder ${!folder ? 'is-on' : ''}`} onClick={() => setFolder(null)} {...dropOn(undefined)}>
@@ -544,7 +584,7 @@ function Media({ mediaList, setMediaList, addItem, notify, onApplyBg, onBrowseOn
 
 
       {view === 'audio' && !shown.length && !folder ? (
-        <p className="muted pad">No audio yet. Add music from this computer, or find free music below.</p>
+        <p className="muted pad">No audio yet. Add music from this computer, or search for music online below.</p>
       ) : !all.length ? (
         <p className="muted pad">Images, videos and audio you add appear here. Backgrounds you download online appear too.</p>
       ) : !shown.length ? (
@@ -556,8 +596,9 @@ function Media({ mediaList, setMediaList, addItem, notify, onApplyBg, onBrowseOn
         <ul className="mgrid">{shown.map(tile)}</ul>
       ) : (
         <>
-          {section('From this computer', shown.filter(m => !isOnline(m)), 'monitor')}
-          {section('Downloaded online', shown.filter(isOnline), 'cloud')}
+          {section('Audio', shown.filter(isAudio), 'music')}
+          {section('This computer', shown.filter(m => !isAudio(m) && !isOnline(m)), 'monitor')}
+          {section('Online', shown.filter(m => !isAudio(m) && isOnline(m)), 'cloud')}
         </>
       )}
       {view === 'audio' && <FreeMusic setMediaList={setMediaList} notify={notify} />}
@@ -585,7 +626,7 @@ function Backgrounds({ mediaList, setMediaList, onApplyBg, notify }: {
     <div className="bgs">
       <Seg label="Background type" value={view} onChange={setView} options={[{ value: 'motion', label: 'Motion' }, { value: 'colors', label: 'Colors' }, { value: 'saved', label: 'Saved' }, { value: 'online', label: 'Online' }]} />
       <div className="bgs__bar">
-        <p className="muted">Tap one to use it behind the selected item.</p>
+        <p className="muted">Tap one to use it behind the selected item. {view === 'online' && <Tag f="online" />}</p>
         <button className="btn btn--ghost btn--sm" onClick={() => onApplyBg(undefined)}>Use the style’s background</button>
       </div>
       {view === 'motion' && (
@@ -596,7 +637,8 @@ function Backgrounds({ mediaList, setMediaList, onApplyBg, notify }: {
             </button>
           ))}
           {BG_FX.map(b => (
-            <button key={b.id} className="tile" onClick={() => onApplyBg({ type: 'fx', id: b.id })} aria-label={`${b.name} motion background`}>
+            <button key={b.id} className="tile" onClick={() => { const f = lookOf(b); if (!f || ask(f)) onApplyBg({ type: 'fx', id: b.id }) }} aria-label={`${b.name} motion background`}>
+              {lookOf(b) && <Tag f={lookOf(b)!} />}
               <BgLayer bg={{ type: 'fx', id: b.id }} small /><span>{b.name}</span>
             </button>
           ))}
@@ -617,6 +659,7 @@ function Backgrounds({ mediaList, setMediaList, onApplyBg, notify }: {
             if (!f) return
             const err = tooBig(f)
             if (err) return notify(err)
+            if (!(await roomFor(f.size))) return
             try {
               const row = { id: uid(), name: f.name, type: f.type, blob: f as Blob }
               await media.put(row)
@@ -721,10 +764,12 @@ function OnlineBackgrounds({ setMediaList, onApplyBg, notify }: { setMediaList: 
   }, [online])
 
   const save = async (p: Photo) => {
+    if (!ask('online')) return
     setBusyId(p.id)
     try {
       const blob = await fetchWithProgress(p.full ?? `https://picsum.photos/id/${p.id}/1920/1080?blur=3`, v => progress.set({ label: 'Downloading background', value: v }))
       const row = { id: uid(), name: p.credit ?? `Photo by ${p.author} (Unsplash)`, type: blob.type || 'image/jpeg', blob, tag: 'background' as const }
+      if (!(await roomFor(blob.size))) return setBusyId(null), progress.set(null)
       await media.put(row)
       setMediaList(m => [...m, { id: row.id, name: row.name, type: row.type, tag: 'background' }])
       onApplyBg({ type: 'media', mediaId: row.id, mediaType: row.type })
@@ -824,6 +869,7 @@ function More({ addItem, notify }: { addItem: AddItem; notify: (m: string) => vo
   const [section, setSection] = useState('')
 
   const findCams = async () => {
+    if (!ask('camera')) return
     try {
       const s = await navigator.mediaDevices.getUserMedia({ video: true })
       s.getTracks().forEach(t => t.stop())
@@ -835,7 +881,7 @@ function More({ addItem, notify }: { addItem: AddItem; notify: (m: string) => vo
 
   return (
     <div className="more">
-      <h3>Live feeds</h3>
+      <h3>Live feeds <Tag f="camera" /></h3>
       <p className="muted">Cameras and capture cards (Blackmagic, Magewell, AJA show up here).</p>
       {cams.length ? (
         <ul className="list">{cams.map((c, i) => <Row key={c.deviceId} title={c.label || `Camera ${i + 1}`} sub="Live video" onClick={() => addItem({ kind: 'camera', title: c.label || `Camera ${i + 1}`, slides: [{ kind: 'camera', deviceId: c.deviceId, name: c.label || `Camera ${i + 1}` }] })} />)}</ul>
@@ -944,6 +990,7 @@ function Timers({ addItem, notify }: { addItem: AddItem; notify: (m: string) => 
 
 // ---------------- Free music ----------------
 type Track = { id: string; title: string; creator: string; license: string; url: string; seconds: number }
+const EXT = /\.[a-z0-9]{2,5}$/i // the file type at the end of a name
 const MUSIC_IDEAS = ['Soft piano', 'Ambient pad', 'Calm guitar', 'Strings', 'Peaceful']
 
 /** Openverse audio from Freesound only: its files allow download, so a picked track works offline. */
@@ -967,7 +1014,7 @@ function FreeMusic({ setMediaList, notify }: { setMediaList: (f: (m: MediaInfo[]
   useEffect(() => () => audio.current?.pause(), [])
 
   const search = async (q: string) => {
-    q = q.trim(); if (!q) return
+    q = q.trim(); if (!q || !ask('music')) return
     setQuery(q); setSearched(q); setLoading(true)
     try { setTracks(await searchMusic(q)) } catch { notify('Music search didn’t work. Check the internet connection.') }
     setLoading(false)
@@ -982,10 +1029,12 @@ function FreeMusic({ setMediaList, notify }: { setMediaList: (f: (m: MediaInfo[]
   }
 
   const save = async (t: Track) => {
+    if (!ask('music')) return
     setBusy(t.id)
     try {
       const blob = await fetchWithProgress(t.url, v => progress.set({ label: 'Downloading music', value: v }))
       const row = { id: uid(), name: `${t.title} by ${t.creator} (CC ${t.license.toUpperCase()})`, type: blob.type || 'audio/mpeg', blob, tag: 'background' as const }
+      if (!(await roomFor(blob.size))) return setBusy(null), progress.set(null)
       await media.put(row)
       setMediaList(m => [...m, { id: row.id, name: row.name, type: row.type, tag: 'background' }])
       progress.set({ label: 'Saved to Media for offline use', value: 1 }); progress.done()
@@ -998,7 +1047,7 @@ function FreeMusic({ setMediaList, notify }: { setMediaList: (f: (m: MediaInfo[]
 
   return (
     <div className="music">
-      <h3>Free music <span className="muted">· royalty-free, saved for offline</span></h3>
+      <h3>Music online <Tag f="music" /> <span className="muted">· royalty-free, saved for offline</span></h3>
       {!online ? <p className="muted">Connect to the internet to find music. Saved tracks work offline.</p> : (
         <>
           <form className="search" role="search" onSubmit={e => { e.preventDefault(); search(query) }}>

@@ -1,12 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { uid, type Settings, type Theme } from './data'
-import { blobToDataUrl, download, useSaved, media, progress, savedKeys, useMediaUrl, type MediaInfo } from './store'
+import { blobToDataUrl, download, media, progress, savedKeys, useMediaUrl, type MediaInfo } from './store'
 import { Icon, type IconName } from './icons'
+import { SoundCheck, SoundGuide } from './SoundCheck'
+import type { useListener } from './listening'
+import { allowed, ask, type Feature, ON } from './plan'
+import { PlanTab, roomFor, Tag } from './Plans'
 import { Seg, Select, Toggle } from './ui'
 
 export type Usage = { songId: string; title: string; ccli?: string; date: string }
 
-export function SettingsPanel({ settings, setSettings, usage, setUsage, setMediaList, notify }: {
+export function SettingsPanel({ settings, setSettings, usage, setUsage, setMediaList, notify, listener, open, tab, setTab }: {
+  tab: string
+  setTab: (id: string) => void
+  listener: ReturnType<typeof useListener>
+  open: boolean
   settings: Settings
   setSettings: (f: (s: Settings) => Settings) => void
   themes: Theme[]
@@ -76,8 +84,10 @@ export function SettingsPanel({ settings, setSettings, usage, setUsage, setMedia
 
 
   const sections: { id: string; label: string; icon: IconName }[] = [
+    ...(ON ? [{ id: 'plan', label: 'Plan', icon: 'card' } as const] : []),
     { id: 'church', label: 'Church', icon: 'bookmark' },
     { id: 'present', label: 'Presenting', icon: 'monitor' },
+    { id: 'ai', label: 'AI', icon: 'speak' },
     { id: 'ccli', label: 'Songs & CCLI', icon: 'message' },
     { id: 'bibles', label: 'Bibles', icon: 'bookmark' },
     { id: 'connect', label: 'Remote & OBS', icon: 'send' },
@@ -85,7 +95,6 @@ export function SettingsPanel({ settings, setSettings, usage, setUsage, setMedia
     { id: 'backup', label: 'Backup', icon: 'download' },
     { id: 'keys', label: 'Keyboard', icon: 'grip' },
   ]
-  const [tab, setTab] = useState('church')
   const transitions = ['fade', 'cut', 'slide', 'zoom', 'blur'] as const
 
   return (
@@ -99,8 +108,13 @@ export function SettingsPanel({ settings, setSettings, usage, setUsage, setMedia
       </nav>
 
       <div className="settings__body" key={tab}>
+        {tab === 'plan' && <PlanTab church={settings.churchName} />}
+
         {tab === 'church' && (
           <Group title="Church">
+            <Row label="Appearance" hint="System follows this computer’s light or dark mode.">
+              <Seg label="Appearance" value={settings.ui} onChange={ui => set({ ui })} options={[{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} />
+            </Row>
             <Row label="Church name" hint="Shown on the logo screen when no logo is uploaded." stack>
               <input className="field" value={settings.churchName} onChange={e => set({ churchName: e.target.value })} aria-label="Church name" placeholder="Church name" />
             </Row>
@@ -112,7 +126,7 @@ export function SettingsPanel({ settings, setSettings, usage, setUsage, setMedia
               </div>
               <input ref={logoFile} type="file" accept="image/*" hidden onChange={async e => {
                 const f = e.target.files?.[0]
-                if (!f) return
+                if (!f || !(await roomFor(f.size))) return
                 const id = uid()
                 await media.put({ id, name: f.name, type: f.type, blob: f, tag: 'logo' })
                 setMediaList(m => [...m, { id, name: f.name, type: f.type, tag: 'logo' }])
@@ -139,7 +153,6 @@ export function SettingsPanel({ settings, setSettings, usage, setUsage, setMedia
 
         {tab === 'present' && (
           <Group title="Presenting">
-            <Row label="Appearance"><Seg label="Appearance" value={settings.ui} onChange={ui => set({ ui })} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }]} /></Row>
             <Row label="Transition" hint="How one slide changes to the next.">
               <Select label="Transition" value={settings.transition} onChange={transition => set({ transition })} options={transitions.map(v => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }))} />
             </Row>
@@ -149,13 +162,23 @@ export function SettingsPanel({ settings, setSettings, usage, setUsage, setMedia
             <Row label="Preview before live" hint="Clicking a slide previews it; press Enter to send it live.">
               <Toggle label="Preview before live" checked={settings.previewFirst} onChange={previewFirst => set({ previewFirst })} />
             </Row>
-            <Row label="AI input" hint="The microphone or sound desk the AI listens to.">
-              <ListenInput />
-            </Row>
-            <Row label="AI goes live" hint="When the AI hears a verse or a quote, it shows it on the screen at once instead of waiting in Preview.">
-              <Toggle label="AI goes live" checked={!!settings.listenLive} onChange={listenLive => set({ listenLive })} />
-            </Row>
           </Group>
+        )}
+
+        {tab === 'ai' && (
+          <>
+            <Group title="AI listening" f="ai">
+              <SoundCheck listener={listener} open={open} row={Row} />
+              <Row label="When the AI hears a verse" hint={settings.listenWrite ? 'You control the Bible, songs and slides yourself. The AI only writes the sermon down, and you can still record it.' : settings.listenLive ? 'It goes on the screen at once.' : 'It waits in Preview until you send it. A verse already on the screen still follows the reader.'}>
+                <Seg label="When the AI hears a verse" value={settings.listenWrite ? 'write' : settings.listenLive ? 'live' : 'preview'} onChange={v => set(v === 'write' ? { listenWrite: true } : { listenWrite: false, listenLive: v === 'live' })}
+                  options={[{ value: 'live', label: 'Go live' }, { value: 'preview', label: 'Preview first' }, { value: 'write', label: 'Leave it to me' }]} />
+              </Row>
+              <Row label="Show transcription" hint="The words the AI hears, at the bottom of this window. When off, it still listens and finds scriptures in the background.">
+                <Toggle label="Show transcription" checked={!settings.hideHeard} onChange={show => set({ hideHeard: !show })} />
+              </Row>
+            </Group>
+            <Group title="Connect your sound"><SoundGuide /></Group>
+          </>
         )}
 
         {tab === 'ccli' && (
@@ -187,19 +210,19 @@ export function SettingsPanel({ settings, setSettings, usage, setUsage, setMedia
               </>
             )}
             {!server && <p className="set-note">OBS gets slides from the SMΛT Church Windows app, so keep the app open on this computer while you stream. These addresses work in OBS as soon as it is open.</p>}
-            {([['OBS full slides', 'output'], ['OBS lyrics overlay', 'lower'], ['OBS stage display', 'stage']] as const).map(([label, view]) => (
+            {([['OBS full slides', 'output', 'obs'], ['OBS lyrics overlay', 'lower', 'lower'], ['OBS stage display', 'stage', 'stage']] as const).map(([label, view, f]) => (
               // The Windows app always serves on port 5174, so the address is the same with or without it open here.
-              <Row key={view} label={label} hint="In OBS: Sources › + › Browser, paste this, set 1920 × 1080." stack><Copy text={`${server?.urls[0]?.replace(/\/\/[^:]+/, '//localhost') ?? 'http://localhost:5174'}/?view=${view}`} notify={notify} /></Row>
+              <Row key={view} label={label} f={f} hint="In OBS: Sources › + › Browser, paste this, set 1920 × 1080." stack><Copy text={`${server?.urls[0]?.replace(/\/\/[^:]+/, '//localhost') ?? 'http://localhost:5174'}/?view=${view}`} f={f} notify={notify} /></Row>
             ))}
-            {server && <Row label="Stream Deck / Companion" hint="HTTP GET; also prev, black, clear, logo." stack><Copy text={`/api/cmd/next?pin=${server.pin}`} notify={notify} /></Row>}
-            <Row label="MIDI control" hint="C4 next · B3 back · C♯4 black · D4 clear · D♯4 logo">
-              <Toggle label="MIDI control" checked={settings.midi} onChange={midi => set({ midi })} />
+            {server && <Row label="Stream Deck / Companion" f="deck" hint="HTTP GET; also prev, black, clear, logo." stack><Copy text={`/api/cmd/next?pin=${server.pin}`} f="deck" notify={notify} /></Row>}
+            <Row label="MIDI control" f="deck" hint="C4 next · B3 back · C♯4 black · D4 clear · D♯4 logo">
+              <Toggle label="MIDI control" checked={settings.midi && allowed('deck')} onChange={midi => { if (ask('deck')) set({ midi }) }} />
             </Row>
           </Group>
         )}
 
         {tab === 'usage' && (
-          <Group title="Usage report">
+          <Group title="Usage report" f="report">
             {counts.length ? (
               <>
                 <div className="report-wrap">
@@ -209,7 +232,7 @@ export function SettingsPanel({ settings, setSettings, usage, setUsage, setMedia
                   </table>
                 </div>
                 <div className="set-actions">
-                  <button className="btn btn--ghost btn--sm" onClick={csv}><Icon name="download" /> Export CSV for CCLI</button>
+                  <button className="btn btn--ghost btn--sm" onClick={() => ask('report') && csv()}><Icon name="download" /> Export CSV for CCLI</button>
                   <button className="btn btn--ghost btn--sm" onClick={() => setUsage([])}>Clear</button>
                 </div>
               </>
@@ -242,22 +265,22 @@ export function SettingsPanel({ settings, setSettings, usage, setUsage, setMedia
   )
 }
 
-const Group = ({ title, children }: { title: string; children: React.ReactNode }) => (
-  <section className="set-group"><h3>{title}</h3><div className="set-card">{children}</div></section>
+const Group = ({ title, f, children }: { title: string; f?: Feature; children: React.ReactNode }) => (
+  <section className="set-group"><h3>{title}{f && <Tag f={f} />}</h3><div className="set-card">{children}</div></section>
 )
 
-function Row({ label, hint, children, stack }: { label: string; hint?: string; children: React.ReactNode; stack?: boolean }) {
+function Row({ label, hint, children, stack, f }: { label: string; hint?: string; f?: Feature; children: React.ReactNode; stack?: boolean }) {
   return (
     <div className={`set-row ${stack ? 'set-row--stack' : ''}`}>
-      <div className="set-row__text"><span>{label}</span>{hint && <small>{hint}</small>}</div>
+      <div className="set-row__text"><span>{label}{f && <Tag f={f} />}</span>{hint && <small>{hint}</small>}</div>
       <div className="set-row__control">{children}</div>
     </div>
   )
 }
 
-function Copy({ text, notify }: { text: string; notify: (m: string) => void }) {
+function Copy({ text, f, notify }: { text: string; f?: Feature; notify: (m: string) => void }) {
   return (
-    <button className="copy" onClick={() => navigator.clipboard?.writeText(text).then(() => notify('Copied'), () => notify('Select the text to copy it'))}>
+    <button className="copy" onClick={() => (!f || ask(f)) && navigator.clipboard?.writeText(text).then(() => notify('Copied'), () => notify('Select the text to copy it'))}>
       <code>{text}</code><Icon name="copy" size={14} />
     </button>
   )
@@ -281,11 +304,4 @@ function LogoPreview({ id, name }: { id?: string; name: string }) {
       {id && url ? <img src={url} alt="Church logo" /> : <span>{name || 'SMΛT Church'}</span>}
     </div>
   )
-}
-
-function ListenInput() {
-  const [input, setInput] = useSaved('listenInput', '')
-  const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
-  useEffect(() => { navigator.mediaDevices?.enumerateDevices().then(d => setDevices(d.filter(x => x.kind === 'audioinput' && x.deviceId && x.deviceId !== 'default'))).catch(() => {}) }, [])
-  return <Select label="AI input" value={input} onChange={setInput} options={[{ value: '', label: 'Default input' }, ...devices.map((d, i) => ({ value: d.deviceId, label: d.label || `Sound input ${i + 1}` }))]} />
 }

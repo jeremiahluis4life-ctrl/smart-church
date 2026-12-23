@@ -6,7 +6,7 @@ const paths = {
   arrowLeft: 'M19 12H5M11 6l-6 6 6 6',
   arrowRight: 'M5 12h14M13 6l6 6-6 6',
   arrowUp: 'M12 19V5M6 11l6-6 6 6',
-  x: 'M6 6l12 12M18 6L6 18',
+  x: 'M7 7l10 10M17 7L7 17',
   plus: 'M12 5v14M5 12h14',
   more: 'M4 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0M11 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0M18 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0',
   check: 'M5 12.5l4.5 4.5L19 7',
@@ -23,6 +23,7 @@ const paths = {
   folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   pause: 'M8 5v14M16 5v14',
   play: 'M7 5l12 7-12 7z',
+  speak: 'M8.5 2c0 2.3 1 3.6 2.4 5l1.9 1.9c.7.7.4 1.6-.6 1.7l-1.7.3.5 1.9-2.8 1.2 2.7 1.5-.2 2.3c-.2 2-1.3 3.2-3.3 3.2-1.9 0-3.4-.1-4.9.5M16 11.2a5 5 0 0 1 0 6.4M18.9 8.3a9.3 9.3 0 0 1 0 12.2',
   mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3',
   grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
   message: 'M4 5h16v11H9l-5 4z',
@@ -37,6 +38,7 @@ const paths = {
   camera: 'M3 8a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM16 10l5-3v10l-5-3',
   file: 'M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6',
   replay: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',
+  card: 'M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM3 10h18M7 15h4',
   volume: 'M4 9h4l5-4v14l-5-4H4zM17 9a4 4 0 0 1 0 6',
 } as const
 
@@ -44,7 +46,7 @@ export type IconName = keyof typeof paths
 
 export function Icon({ name, size = 16, className }: { name: IconName; size?: number; className?: string }) {
   return (
-    <svg className={`icon ${className ?? ''}`} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={name === 'grip' ? 3 : 1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg className={`icon ${className ?? ''}`} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={name === 'grip' ? 3 : name === 'x' ? 2.6 : 1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={paths[name]} />
     </svg>
   )

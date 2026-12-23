@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { gradients, lyricsToSlides, motions, uid, type Background, type ServiceItem, type Slide, type Song, type Theme } from './data'
 import { BgLayer, Motion, Screen } from './Screen'
 import { BG_FX } from './motion'
+import { ask, lookOf } from './plan'
 import type { MediaInfo } from './store'
 import { Dropdown, EffectPicker, Seg, Toggle } from './ui'
 import { Icon } from './icons'
@@ -81,7 +82,12 @@ export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList
   // An item can carry its own background (picked in the Backgrounds tab); it wins over the style's.
   const [keepItemBg, setKeepItemBg] = useState(!!item.bg)
   const [asDefault, setAsDefault] = useState(false)
+  const [tab, setTab] = useState<'text' | 'bg' | 'fx'>('text')
   const set = (p: Partial<Theme>) => setT(prev => ({ ...prev, ...p }))
+  const preview = useRef<HTMLDivElement>(null), [plays, setPlays] = useState(0)
+  useEffect(() => { // every click plays the effect from the start, also on the one already picked
+    if (plays) for (const a of preview.current?.querySelector('.screen__text')?.getAnimations({ subtree: true }) ?? []) { a.currentTime = 0; a.play() }
+  }, [plays])
   const isNew = !themes.some(x => x.id === t.id)
   const users = themes.length > 1 && !isNew
   const images = mediaList.filter(m => /^(image|video)/.test(m.type) && m.tag !== 'pdf' && m.tag !== 'logo')
@@ -103,6 +109,7 @@ export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList
   return (
     <div className="style-ed">
       <header className="ed-bar">
+        <span className="ed-bar__count">Style</span>
         <input className="ed-bar__name" value={t.name} onChange={e => set({ name: e.target.value })} aria-label="Style name" placeholder="Style name" />
         {(!isNew || (users && themes.length > 1)) && (
           <Dropdown align="right" label={<><Icon name="more" size={16} /><span className="sr-only">More style actions</span></>} items={[
@@ -119,35 +126,19 @@ export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList
 
       <div className="style-ed__body">
         <div className="style-ed__side">
-          <div className="style-ed__preview"><Screen slide={sample} theme={t} bg={keepItemBg ? item.bg : undefined} /></div>
-          {first && (
-            <label className="style-ed__words">
-              <span className="label">{first.kind === 'countdown' ? 'Words above the timer' : `Text on slide ${firstIndex + 1}`}</span>
-              <textarea className="field field--area" value={words} onChange={e => setWords(e.target.value)} rows={first.kind === 'countdown' ? 1 : 4} aria-label="Slide text" />
-            </label>
-          )}
+          <div className="style-ed__preview proj" ref={preview}><Screen slide={sample} theme={t} bg={keepItemBg ? item.bg : undefined} /></div>
         </div>
 
         <div className="style-ed__list">
-          <h4>Background</h4>
-          <div className="set-list">
-            {keepItemBg && item.bg && (
-              <div className="style-note">
-                <span>This item uses its own background from the Backgrounds tab.</span>
-                <button className="btn btn--ghost btn--sm" onClick={() => setKeepItemBg(false)}>Use style background</button>
-              </div>
-            )}
-            <div className="tiles tiles--small">
-              {motions.map(m => <button key={m.id} className={`tile ${isBg({ type: 'motion', id: m.id }) ? 'is-on' : ''}`} onClick={() => pickBg({ type: 'motion', id: m.id })} aria-label={m.name} title={m.name}><Motion id={m.id} paused /></button>)}
-              {BG_FX.map(b => <button key={b.id} className={`tile ${isBg({ type: 'fx', id: b.id }) ? 'is-on' : ''}`} onClick={() => pickBg({ type: 'fx', id: b.id })} aria-label={b.name} title={b.name}><BgLayer bg={{ type: 'fx', id: b.id }} small /></button>)}
-              {gradients.map(g => <button key={g} className={`tile ${isBg({ type: 'css', value: g }) ? 'is-on' : ''}`} style={{ background: g }} onClick={() => pickBg({ type: 'css', value: g })} aria-label="Colour background" />)}
-              {images.map(m => <button key={m.id} className={`tile ${isBg({ type: 'media', mediaId: m.id, mediaType: m.type }) ? 'is-on' : ''}`} onClick={() => pickBg({ type: 'media', mediaId: m.id, mediaType: m.type })} title={m.name} aria-label={m.name}><MediaThumb m={m} /></button>)}
-            </div>
-            <Field label="Darken"><Seg label="Darken" value={t.dim} onChange={dim => set({ dim })} options={[{ value: 0, label: 'Off' }, { value: 0.25, label: 'Low' }, { value: 0.45, label: 'Med' }, { value: 0.65, label: 'High' }]} /></Field>
-            <Field label="Blur"><Seg label="Blur" value={t.blur} onChange={blur => set({ blur })} options={[{ value: 0, label: 'Off' }, { value: 4, label: 'Low' }, { value: 10, label: 'Med' }, { value: 20, label: 'High' }]} /></Field>
-          </div>
-
-          <h4>Text</h4>
+          <div className="style-ed__tabs"><Seg full label="What to change" value={tab} onChange={setTab} options={[{ value: 'text', label: 'Text' }, { value: 'bg', label: 'Background' }, { value: 'fx', label: 'Animation' }]} /></div>
+          <div className="style-ed__tab" key={tab}>
+          {tab === 'text' && <>
+          {first && (
+            <label className="style-ed__words">
+              <span className="label">{first.kind === 'countdown' ? 'Words above the timer' : `Text on slide ${firstIndex + 1}`}</span>
+              <textarea className="field field--area" value={words} onChange={e => setWords(e.target.value)} rows={first.kind === 'countdown' ? 1 : 3} aria-label="Slide text" />
+            </label>
+          )}
           <div className="set-list">
             <Field label="Colour">
               <div className="swatches">
@@ -168,22 +159,55 @@ export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList
             </Field>
             <Field label="Position"><Seg label="Position" value={t.position} onChange={position => set({ position })} options={[{ value: 'top', label: 'Top' }, { value: 'middle', label: 'Middle' }, { value: 'bottom', label: 'Bottom' }, { value: 'lower', label: 'Lower third' }]} /></Field>
             <Field label="Align"><Seg label="Align" value={t.align} onChange={align => set({ align })} options={[{ value: 'left', label: 'Left' }, { value: 'center', label: 'Centre' }]} /></Field>
-            <Field label="Effects">
+            <Field label="Stand out">
               <div className="chips">
                 <button className={`chip ${t.shadow ? 'is-on' : ''}`} aria-pressed={t.shadow} onClick={() => set({ shadow: !t.shadow })}><span className="fx-shadow">Shadow</span></button>
                 <button className={`chip ${t.outline ? 'is-on' : ''}`} aria-pressed={t.outline} onClick={() => set({ outline: !t.outline })}><span className="fx-outline">Outline</span></button>
               </div>
             </Field>
           </div>
-
-          <h4>Text effect</h4>
-          <p className="muted style-ed__hint">Plays as each slide comes on screen. Pick one to see it on the preview.</p>
-          <EffectPicker none value={t.fx} onChange={fx => set({ fx })} sample="Amazing grace" />
+          </>}
+          {tab === 'bg' && <>
           <div className="set-list">
-            <Field label="Repeat effect">
-              <fieldset className="fs-plain" disabled={!t.fx}><Seg label="Repeat effect" value={t.fxLoop ? 'repeat' : 'once'} onChange={v => set({ fxLoop: v === 'repeat' })} options={[{ value: 'once', label: 'Play once' }, { value: 'repeat', label: 'Repeat' }]} /></fieldset>
+            {keepItemBg && item.bg && (
+              <div className="style-note">
+                <span>This item uses its own background from the Backgrounds tab.</span>
+                <button className="btn btn--ghost btn--sm" onClick={() => setKeepItemBg(false)}>Use style background</button>
+              </div>
+            )}
+            <div>
+              <span className="label">Moving</span>
+              <div className="tiles tiles--small">
+                {motions.map(m => <button key={m.id} className={`tile ${isBg({ type: 'motion', id: m.id }) ? 'is-on' : ''}`} onClick={() => pickBg({ type: 'motion', id: m.id })} aria-label={m.name} title={m.name}><Motion id={m.id} paused /></button>)}
+                {BG_FX.map(b => <button key={b.id} className={`tile ${isBg({ type: 'fx', id: b.id }) ? 'is-on' : ''}`} onClick={() => { const f = lookOf(b); if (!f || ask(f)) pickBg({ type: 'fx', id: b.id }) }} aria-label={b.name} title={b.name}><BgLayer bg={{ type: 'fx', id: b.id }} small /></button>)}
+              </div>
+            </div>
+            <div>
+              <span className="label">Colours</span>
+              <div className="tiles tiles--small">
+                {gradients.map(g => <button key={g} className={`tile ${isBg({ type: 'css', value: g }) ? 'is-on' : ''}`} style={{ background: g }} onClick={() => pickBg({ type: 'css', value: g })} aria-label="Colour background" />)}
+              </div>
+            </div>
+            {!!images.length && <div>
+              <span className="label">Your pictures and videos</span>
+              <div className="tiles tiles--small">
+                {images.map(m => <button key={m.id} className={`tile ${isBg({ type: 'media', mediaId: m.id, mediaType: m.type }) ? 'is-on' : ''}`} onClick={() => pickBg({ type: 'media', mediaId: m.id, mediaType: m.type })} title={m.name} aria-label={m.name}><MediaThumb m={m} /></button>)}
+              </div>
+            </div>}
+            <Field label="Darken"><Seg label="Darken" value={t.dim} onChange={dim => set({ dim })} options={[{ value: 0, label: 'Off' }, { value: 0.25, label: 'Low' }, { value: 0.45, label: 'Med' }, { value: 0.65, label: 'High' }]} /></Field>
+            <Field label="Blur"><Seg label="Blur" value={t.blur} onChange={blur => set({ blur })} options={[{ value: 0, label: 'Off' }, { value: 4, label: 'Low' }, { value: 10, label: 'Med' }, { value: 20, label: 'High' }]} /></Field>
+          </div>
+          </>}
+          {tab === 'fx' && <>
+          <p className="muted style-ed__hint">How the words arrive when a slide comes on screen. Pick one to see it on the preview.</p>
+          <EffectPicker none value={t.fx} onChange={fx => { set({ fx }); setPlays(n => n + 1) }} sample="Amazing grace" />
+          <div className="set-list">
+            <Field label="Repeat">
+              <fieldset className="fs-plain" disabled={!t.fx}><Seg label="Repeat" value={t.fxLoop ? 'repeat' : 'once'} onChange={v => set({ fxLoop: v === 'repeat' })} options={[{ value: 'once', label: 'Play once' }, { value: 'repeat', label: 'Repeat' }]} /></fieldset>
             </Field>
             {!t.fx && <p className="muted style-ed__hint">Pick an effect above to repeat it.</p>}
+          </div>
+          </>}
           </div>
         </div>
       </div>
@@ -201,8 +225,8 @@ export function ThemeEditor({ themes, themeId, item, usedBy, startNew, mediaList
         })()}
         {!isNew && usedBy > 1 ? (
           <>
-            <button className="btn btn--ghost btn--sm" onClick={() => save({ ...t, id: uid(), name: `${item.title} style` })} disabled={!t.name.trim()} title={`Make a copy just for “${item.title}”`}>Only this item</button>
-            <button className="btn btn--primary btn--sm" onClick={() => save(t)} disabled={!t.name.trim()}>Update all {usedBy}</button>
+            <button className="btn btn--ghost btn--sm" onClick={() => save({ ...t, id: uid(), name: `${item.title} style` })} disabled={!t.name.trim()} title={`Make a copy just for “${item.title}”`}>Save for this item</button>
+            <button className="btn btn--primary btn--sm" onClick={() => save(t)} disabled={!t.name.trim()}>Save for all {usedBy}</button>
           </>
         ) : (
           <button className="btn btn--primary btn--sm" onClick={() => save(t)} disabled={!t.name.trim()}>Save</button>

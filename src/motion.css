@@ -13,74 +13,28 @@
 .ms-caret { display: inline-block; width: .06em; height: 1em; margin-left: .05em; vertical-align: -.12em; background: currentColor; animation: ms-caret 1s steps(1) infinite; }
 @keyframes ms-caret { 50% { opacity: 0; } }
 
-/* Backgrounds: every loop divides by --spd, sized by --int */
-.ms-bg { position: absolute; inset: 0; overflow: hidden; background: var(--c2); }
-.ms-bg > i { position: absolute; display: block; font-style: normal; }
-.ms-bg, .ms-bg > i, .ms-bg::before, .ms-bg::after { animation-iteration-count: infinite; }
+/* Paid text looks: the letters are filled with moving light */
+.ms-gold, .ms-pearl, .ms-fire, .ms-sweep { color: transparent; -webkit-text-fill-color: transparent; background-clip: text; -webkit-background-clip: text; text-shadow: none; padding: .12em .06em; margin: -.12em -.06em; }
+.ms-gold { background-image: linear-gradient(100deg, #b57a22, #ffe9a8 18%, #d79a35 36%, #fff6d2 50%, #c98a2b 66%, #ffe9a8 84%, #b57a22); background-size: 300% 100%; filter: drop-shadow(0 .03em .06em rgb(0 0 0 / .55)); animation: ms-foil 7s linear calc(var(--i) * -.25s) infinite; }
+.ms-pearl { background-image: linear-gradient(100deg, #fff, #cfe6ff 18%, #ffd9ec 36%, #fff 50%, #d5ffee 66%, #e6d8ff 84%, #fff); background-size: 300% 100%; filter: drop-shadow(0 .03em .07em rgb(0 0 0 / .5)); animation: ms-foil 9s linear calc(var(--i) * -.3s) infinite; }
+@keyframes ms-foil { from { background-position: 150% 0; } to { background-position: 0 0; } }
+.ms-fire { background-image: linear-gradient(0deg, #ff4d0a, #ff9a1f 24%, #ffe27a 48%, #fff8dc 62%, #ffc14a 80%, #ff4d0a); background-size: 100% 260%; filter: drop-shadow(0 0 .16em rgb(255 110 20 / .65)); animation: ms-burn 2.6s ease-in-out calc(var(--i) * -.37s) infinite alternate; }
+@keyframes ms-burn { from { background-position: 0 88%; } to { background-position: 0 58%; } }
+.ms-sweep { --base: color-mix(in srgb, var(--tc, #fff) 70%, transparent); background-image: linear-gradient(105deg, var(--base) 40%, #fff 50%, var(--base) 60%); background-size: 260% 100%; filter: drop-shadow(0 .03em .08em rgb(0 0 0 / .5)); animation: ms-pass 5s cubic-bezier(.45, 0, .4, 1) infinite; }
+@keyframes ms-pass { from { background-position: 120% 0; } 75%, 100% { background-position: -20% 0; } }
+.ms-tide { animation: ms-tide 4.5s ease-in-out calc(var(--i) * .13s) infinite; }
+@keyframes ms-tide { 0%, 55%, 100% { opacity: .42; } 25% { opacity: 1; } }
 
-.msb-mesh > i, .msb-aurora > i, .msb-liquid > i, .msb-blobs > i, .msb-nebula > i, .msb-fog > i { width: 70%; aspect-ratio: 1; border-radius: 50%; filter: blur(8cqw); opacity: calc(.75 * var(--int)); }
-.msb-mesh > i { background: var(--c1); left: calc(var(--i) * 30% - 10%); top: calc(var(--i) * 20% - 20%); animation: ms-drift calc(14s / var(--spd)) ease-in-out calc(var(--i) * -4s) infinite alternate; }
-.msb-mesh > i:nth-child(2) { background: var(--c2); filter: blur(8cqw) brightness(1.6); } .msb-mesh > i:nth-child(3) { background: color-mix(in srgb, var(--c1), var(--c2)); }
-.msb-mesh { background: color-mix(in srgb, var(--c2) 35%, #05060a); }
-@keyframes ms-drift { to { transform: translate(25%, 18%) scale(1.25); } }
-.msb-aurora { background: #03060c; } .msb-aurora > i { width: 140%; height: 40%; aspect-ratio: auto; left: -20%; top: calc(10% + var(--i) * 18%); background: linear-gradient(90deg, transparent, var(--c1), var(--c2), transparent); animation: ms-aur calc(18s / var(--spd)) ease-in-out calc(var(--i) * -6s) infinite alternate; }
-@keyframes ms-aur { to { transform: translateX(-12%) skewY(-6deg) scaleY(1.4); } }
-.msb-liquid { background: linear-gradient(var(--ang), var(--c1), var(--c2)); } .msb-liquid > i { width: 90%; background: var(--c2); animation: ms-liq calc(12s / var(--spd)) ease-in-out calc(var(--i) * -6s) infinite; }
-@keyframes ms-liq { 0%, 100% { transform: translate(-20%, -20%); border-radius: 40% 60% 55% 45%; } 50% { transform: translate(40%, 30%); border-radius: 60% 40% 45% 55%; } }
-.msb-pulse { background: radial-gradient(circle at 50% 55%, var(--c1), var(--c2) 70%); } .msb-pulse > i { inset: 0; background: radial-gradient(circle, color-mix(in srgb, var(--c1) 70%, transparent), transparent 55%); opacity: var(--int); animation: ms-pulse calc(5s / var(--spd)) ease-in-out infinite; }
-@keyframes ms-pulse { 50% { transform: scale(1.5); opacity: calc(.3 * var(--int)); } }
-.msb-linear { background: linear-gradient(var(--ang), var(--c1), var(--c2), var(--c1)) 0 0 / 300% 300%; animation: ms-lin calc(10s / var(--spd)) linear infinite; }
-@keyframes ms-lin { to { background-position: 150% 150%; } }
-.msb-particles { background: radial-gradient(ellipse at 50% 120%, color-mix(in srgb, var(--c1) 12%, var(--c2)), var(--c2)); }
-.msb-particles::before, .msb-particles::after { content: ''; position: absolute; inset: -100% 0 0; opacity: var(--int);
-  background: radial-gradient(circle, var(--c1) 0 1px, transparent 1.5px) 0 0 / calc(8% / var(--den)) calc(12% / var(--den)), radial-gradient(circle, color-mix(in srgb, var(--c1) 60%, transparent) 0 1.5px, transparent 2px) 3% 5% / calc(13% / var(--den)) calc(19% / var(--den));
-  animation: ms-up calc(30s / var(--spd)) linear infinite; }
-.msb-particles::after { animation-duration: calc(18s / var(--spd)); opacity: calc(.5 * var(--int)); transform: scale(1.4); }
-@keyframes ms-up { to { translate: 0 50%; } }
-.msb-geo > i { left: var(--x); top: var(--y); width: 12%; aspect-ratio: 1; border: .5cqw solid var(--c1); opacity: calc(.6 * var(--int)); animation: ms-geo calc((10s + var(--i) * 2s) / var(--spd)) linear calc(var(--i) * -3s) infinite; }
-.msb-geo > i:nth-child(3n) { border-radius: 50%; } .msb-geo > i:nth-child(3n+1) { clip-path: polygon(50% 0, 100% 100%, 0 100%); background: var(--c1); border: 0; opacity: calc(.35 * var(--int)); }
-@keyframes ms-geo { to { transform: translate(-30%, 40%) rotate(360deg); } }
-.msb-blobs { background: color-mix(in srgb, var(--c2) 70%, #000); } .msb-blobs > i { width: 45%; filter: blur(1cqw); background: linear-gradient(var(--ang), var(--c1), color-mix(in srgb, var(--c1), var(--c2))); left: calc(var(--i) * 28%); top: calc(15% + var(--i) * 12%); animation: ms-liq calc((9s + var(--i) * 3s) / var(--spd)) ease-in-out calc(var(--i) * -2s) infinite; }
-.msb-grid { background: linear-gradient(var(--c2) 40%, color-mix(in srgb, var(--c1) 25%, var(--c2))); perspective: 40cqw; }
-.msb-grid > i { inset: 45% -50% -60%; transform: rotateX(70deg); opacity: var(--int); background: linear-gradient(var(--c1) 2px, transparent 2px) 0 0 / 8% 8%, linear-gradient(90deg, var(--c1) 2px, transparent 2px) 0 0 / 8% 8%; mask: linear-gradient(transparent, #000 50%); animation: ms-grid calc(3s / var(--spd)) linear infinite; }
-@keyframes ms-grid { to { background-position: 0 100%, 0 100%; } }
-.msb-wire > i { left: -10%; right: -10%; height: 50%; top: calc(30% + var(--i) * 10%); opacity: calc(.55 * var(--int));
-  background: repeating-linear-gradient(90deg, var(--c1) 0 1px, transparent 1px 3%), repeating-linear-gradient(0deg, var(--c1) 0 1px, transparent 1px 10%);
-  mask: radial-gradient(ellipse 60% 40% at 50% 50%, #000, transparent); animation: ms-wire calc((7s + var(--i) * 2s) / var(--spd)) ease-in-out calc(var(--i) * -2s) infinite alternate; }
-@keyframes ms-wire { from { transform: perspective(60cqw) rotateX(60deg) skewX(-10deg); } to { transform: perspective(60cqw) rotateX(70deg) skewX(10deg) translateY(-8%); } }
-.msb-stars > i { inset: -50%; opacity: var(--int); background: radial-gradient(circle, var(--c1) 0 1px, transparent 1.5px) 0 0 / calc(7% + var(--i) * 4%) calc(9% + var(--i) * 5%); animation: ms-warp calc((6s + var(--i) * 4s) / var(--spd)) linear calc(var(--i) * -2s) infinite; }
-@keyframes ms-warp { from { transform: scale(.6); opacity: 0; } 30% { opacity: var(--int); } to { transform: scale(1.8); opacity: 0; } }
-.msb-nebula { background: #04030a; } .msb-nebula > i { width: 80%; background: var(--c1); mix-blend-mode: screen; left: calc(var(--i) * 25% - 15%); top: calc(var(--i) * 15% - 5%); animation: ms-drift calc(25s / var(--spd)) ease-in-out calc(var(--i) * -8s) infinite alternate; }
-.msb-nebula > i:nth-child(2) { background: var(--c2); } .msb-nebula::after { content: ''; position: absolute; inset: 0; background: radial-gradient(circle, #fff 0 1px, transparent 1.5px) 0 0 / 11% 17%; opacity: .5; }
-.msb-fog > i { width: 160%; height: 60%; aspect-ratio: auto; left: -30%; top: calc(20% + var(--i) * 18%); background: var(--c1); opacity: calc(.22 * var(--int)); filter: blur(5cqw); animation: ms-fog calc((20s + var(--i) * 6s) / var(--spd)) linear calc(var(--i) * -7s) infinite alternate; }
-@keyframes ms-fog { to { transform: translateX(18%) scaleY(1.3); } }
-.msb-rays > i { inset: -50% -20% 20%; opacity: calc(.6 * var(--int)); background: repeating-conic-gradient(from 160deg at 50% 0, var(--c1) 0 3deg, transparent 3deg 12deg); mask: linear-gradient(#000, transparent 80%); filter: blur(1.2cqw); transform-origin: 50% 0; animation: ms-rays calc(14s / var(--spd)) ease-in-out infinite alternate; }
-@keyframes ms-rays { from { transform: rotate(-8deg); } to { transform: rotate(8deg); } }
-.msb-bokeh { background: radial-gradient(circle at 50% 120%, color-mix(in srgb, var(--c1) 25%, var(--c2)), var(--c2)); } .msb-bokeh > i { left: var(--x); top: var(--y); width: calc(6% + var(--k) * 4%); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--c1) 80%, transparent), transparent 70%); opacity: calc(.7 * var(--int)); filter: blur(.4cqw); animation: ms-bok calc((8s + var(--m) * 3s) / var(--spd)) ease-in-out calc(var(--i) * -1.3s) infinite alternate; }
-@keyframes ms-bok { to { transform: translate(8%, -40%) scale(1.3); opacity: calc(.25 * var(--int)); } }
-.msb-matrix { background: var(--c2); } .msb-matrix > i { left: calc(var(--i) * 8.3%); top: -100%; width: 1em; font: 700 2.4cqw/1.1 ui-monospace, monospace; writing-mode: vertical-rl; text-orientation: upright; color: var(--c1); opacity: var(--int); text-shadow: 0 0 .5em var(--c1); mask: linear-gradient(transparent, #000); animation: ms-rain calc((3s + var(--m) * .7s) / var(--spd)) linear calc(var(--i) * -.9s) infinite; }
-@keyframes ms-rain { to { transform: translateY(260%); } }
-.msb-cyber { background: linear-gradient(#08020f, #160629); } .msb-cyber > i { left: -10%; right: -10%; height: .4cqw; top: calc(20% + var(--i) * 20%); background: linear-gradient(90deg, transparent, var(--c1), var(--c2), transparent); box-shadow: 0 0 2cqw var(--c1); opacity: var(--int); animation: ms-scan calc((4s + var(--i) * 1.5s) / var(--spd)) ease-in-out calc(var(--i) * -1s) infinite alternate; }
-.msb-cyber > i:nth-child(even) { background: linear-gradient(90deg, transparent, var(--c2), transparent); box-shadow: 0 0 2cqw var(--c2); }
-.msb-cyber::after { content: ''; position: absolute; inset: 55% -50% -40%; transform: perspective(30cqw) rotateX(65deg); background: linear-gradient(var(--c1) 1px, transparent 1px) 0 0 / 6% 12%, linear-gradient(90deg, var(--c1) 1px, transparent 1px) 0 0 / 6% 12%; opacity: .35; }
-@keyframes ms-scan { to { transform: translateX(15%) scaleX(.6); } }
-.msb-grain { background: radial-gradient(ellipse at 50% 40%, var(--c1), var(--c2)); } .msb-grain > i { inset: -50%; opacity: calc(.18 * var(--int));
-  background: repeating-radial-gradient(circle at 17% 32%, #fff 0 .5px, transparent 1px 3px), repeating-radial-gradient(circle at 71% 64%, #000 0 .5px, transparent 1px 4px); animation: ms-grain calc(.6s / var(--spd)) steps(4) infinite; }
-@keyframes ms-grain { 25% { transform: translate(-3%, 2%); } 50% { transform: translate(2%, -4%); } 75% { transform: translate(-1%, 3%); } }
-.msb-circuit { background: var(--c2); } .msb-circuit > i { inset: 0; opacity: var(--int);
-  background: linear-gradient(90deg, transparent 49%, color-mix(in srgb, var(--c1) 35%, transparent) 49% 51%, transparent 51%) 0 0 / 10% 20%, linear-gradient(transparent 49%, color-mix(in srgb, var(--c1) 35%, transparent) 49% 51%, transparent 51%) 5% 0 / 20% 10%, radial-gradient(circle, var(--c1) 0 .35cqw, transparent .45cqw) 0 0 / 10% 20%; }
-.msb-circuit::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent 45%, var(--c1) 50%, transparent 55%) 0 0 / 40% 100% no-repeat; mix-blend-mode: screen; filter: blur(.6cqw); opacity: var(--int); mask: inherit; animation: ms-sweep calc(5s / var(--spd)) linear infinite; }
-@keyframes ms-sweep { from { background-position: -60% 0; } to { background-position: 160% 0; } }
-.msb-holo { background: linear-gradient(var(--ang), var(--c1), #c3b1ff, var(--c2), #b1ffd9, var(--c1)) 0 0 / 400% 400%; animation: ms-lin calc(12s / var(--spd)) linear infinite; }
-.msb-holo > i { inset: 0; background: linear-gradient(115deg, transparent 30%, rgb(255 255 255/.55) 45%, transparent 60%) 0 0 / 250% 100%; mix-blend-mode: overlay; opacity: var(--int); animation: ms-sheen calc(6s / var(--spd)) ease-in-out infinite alternate; }
-@keyframes ms-sheen { from { background-position: 100% 0; } to { background-position: 0 0; } }
+/* Backgrounds: drawn by shaders.ts; the two colours show until the picture is ready, or alone on a computer without a graphics card */
+.ms-bg { position: absolute; inset: 0; overflow: hidden; background: linear-gradient(160deg, var(--c2), color-mix(in srgb, var(--c1) 30%, var(--c2))); }
+.ms-bg > canvas { display: block; width: 100%; height: 100%; opacity: 0; transition: opacity .5s; } /* fades in over its own colours the first time, while the graphics card gets ready */
 .msb-holo ~ * .ms-text, .msb-holo.is-light ~ * .ms-text { color: #1a1030; text-shadow: none; }
 
 /* Reduced motion: text appears, backgrounds hold still */
 @media (prefers-reduced-motion: reduce) {
-  .ms-u, .ms-loop, .ms-bg, .ms-bg *, .ms-bg::before, .ms-bg::after { animation: none !important; }
+  .ms-u, .ms-loop { animation: none !important; }
 }
-:root[data-motion='reduced'] .ms-u, :root[data-motion='reduced'] .ms-loop, :root[data-motion='reduced'] .ms-bg, :root[data-motion='reduced'] .ms-bg *, :root[data-motion='reduced'] .ms-bg::before, :root[data-motion='reduced'] .ms-bg::after { animation: none !important; }
+:root[data-motion='reduced'] .ms-u, :root[data-motion='reduced'] .ms-loop { animation: none !important; }
 
 /* Title effect and background pickers: one scrolling row each, thumbnails animate on hover or when picked */
 .mpick { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 6px; overscroll-behavior-x: contain; }
@@ -97,21 +51,20 @@
 
 /* Perf: 40 thumbnails animating at once lagged the whole app. A thumbnail moves only while hovered or picked. */
 .mpick__btn:not(:hover):not(:focus-visible):not([aria-checked=true]) .mpick__thumb * { animation: none !important; }
+/* Every letter of every resting sample had its own graphics layer (about 400), which could run a small computer out of memory. */
+.mpick__thumb .ms-u { will-change: auto; }
 .mpick__thumb:not(:has(.ms-bg)) { background: radial-gradient(120% 90% at 30% 20%, #2a3550, #0b0e16 70%); }
-/* A moving background in a small tile holds still until hovered. */
-.is-paused .ms-bg, .is-paused .ms-bg * { animation-play-state: paused !important; }
-.tile:hover .is-paused .ms-bg, .tile:hover .is-paused .ms-bg * { animation-play-state: running !important; }
 /* Slide thumbnails in the Slides panel show the background moving, as it will live. */
-.p-slides .screen .is-paused .ms-bg, .p-slides .screen .is-paused .ms-bg *,
 .p-slides .screen .motion.is-paused span, .p-slides .screen .motion.is-paused::before, .p-slides .screen .motion.is-paused::after { animation-play-state: running !important; }
 /* A scrolling strip inside a fixed-height panel was squashed to a sliver: rows there take their full content height. */
 .lightbox__editor, .more { grid-auto-rows: max-content; }
-/* The stage's Next slide and the Live panel play motion like the real screen. */
-.stage .is-paused .ms-bg, .stage .is-paused .ms-bg *, .p-live .is-paused .ms-bg, .p-live .is-paused .ms-bg * { animation-play-state: running !important; }
 .ms-word { display: inline-block; white-space: nowrap; }
-.mpick__thumb--none { display: grid; place-items: center; font-weight: 700; font-size: 11px; color: #fff; }
+.mpick__thumb.mpick__thumb--none { max-width: none; } .mpick__thumb--none { display: grid; place-items: center; font-weight: 700; font-size: 11px; color: #fff; }
 /* Effect samples: one short line with an ellipsis, so the motion is what you notice. */
-.mpick__thumb .ms-text { max-width: 88%; }
+.mpick__thumb .ms-text { max-width: 92%; padding-inline: 0; }
 .mpick__thumb .ms-line, .mpick__thumb--none { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 88%; }
 .mpick__thumb .ms-line { max-width: 100%; }
 .mpick__thumb .ms-line * { white-space: nowrap; }
+/* Which plan a look belongs to, in the corner of its sample */
+.tile > .plan-tag, .mpick__btn > .plan-tag { position: absolute; left: auto; right: 5px; top: 5px; bottom: auto; margin: 0; padding: 0 6px; font-size: 11px; line-height: 17px; color: #fff; text-shadow: none; background: rgb(0 0 0 / 0.55); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22); z-index: 1; }
+.mpick__btn { position: relative; } .mpick__btn > .plan-tag { right: 7px; top: 7px; }

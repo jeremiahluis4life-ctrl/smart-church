@@ -134,8 +134,113 @@ assert.equal(findMove('next Sunday we will have a special service for the youth'
 assert.deepEqual(findRefs('turn to root chapter 1 verse 16'), ['Ruth 1:16'])
 assert.equal(findQuoted('for God so loved the world that he gave his only begotten son', kjv), 'John 3:16')
 assert.equal(findQuoted('we are going to the house of the people today', kjv), null)
+{ // a verse asked for by name isn't replaced by a look-alike while it's being read
+  const { keepsNamed, aboutScreen } = await import('./src/brain.ts'), named = { ref: 'Matthew 7:7', at: 100_000 }
+  const keeps = (ref, text, at = 104_000, did) => keepsNamed(named, ref, { at, text, did })
+  assert.ok(keeps('John 16:24', 'ask and ye shall receive that your joy may be full'))
+  assert.ok(keeps('John 16:24', 'the scripture says ask and ye shall receive'))
+  assert.ok(keeps('John 16:24', 'Matthew 7 verse 7 ask and you shall receive', 99_000, 'Matthew 7:7'), 'nor by the AI in the same breath')
+  assert.ok(!keeps('Matthew 7:8', 'for everyone that asketh receiveth'), 'the next verse is fine')
+  assert.ok(!keeps('John 16:24', 'and in John he says ask and ye shall receive'), 'another book by name')
+  assert.ok(!keeps('John 11:35', 'take us to the part where Jesus wept'), 'a new request')
+  assert.ok(!keeps('John 11:35', 'no not that one I meant where he cried'), 'a correction')
+  assert.ok(!keeps('John 3:16', 'for God so loved the world', 116_000), 'later on')
+  assert.ok(keeps('Luke 12:36', 'Matthew 7 verse 3 is it supposed to open it immediately or wait'))
+  assert.ok(!aboutScreen('Stop it! stop doing that to yourself') && aboutScreen('abeg comot am') && aboutScreen('take that down'))
+  assert.ok(!keepsNamed(undefined, 'John 3:16', { at: 1, text: 'x' }))
+}
 assert.equal(findLoose('though the fig tree does not bud and there are no grapes on the vines, though the olive crop fails and the fields produce no food', kjv), 'Habakkuk 3:17') // another version's words
 assert.equal(findLoose('brethren, the fields are ready for harvest and the workers are few so we must go out and preach the gospel', kjv), null)
+for (const [said, move] of [['the seventh verse', { verse: 7, to: undefined }], ['Then the 7th verse.', { verse: 7, to: undefined }], ['the twenty-first verse', { verse: 21, to: undefined }], ['the first verse', { verse: 1, to: undefined }], ['go to the third chapter', { chapter: 3 }], ['next one', { step: 1 }], ['the previous one', { step: -1 }], ['take it down', { act: 'clear' }], ['put it up', { act: 'show' }]]) assert.deepEqual(findMove(said), move, said)
+for (const said of ['Stop it!', 'Enough.', 'Lord, remove it.', 'Close.', 'Show me.', 'You are starting a new chapter 3 in your life', 'our next scripture is found in the book that Paul wrote']) assert.equal(findMove(said), undefined, said)
+for (const [said, ref] of [['go to Luke 3, the seventh verse', 'Luke 3:7'], ['Luke 3. Then the seventh verse', 'Luke 3:7'], ['the seventh verse of Luke chapter 3', 'Luke 3:7'], ['the third chapter of Luke', 'Luke 3'], ['verse 7 of chapter 3 of Luke', 'Luke 3:7'], ['verses 4 to 6 of Romans 8', 'Romans 8:4-6']]) assert.deepEqual(findRefs(said), [ref], said)
+{ const luke = new Set(['Luke 12:36', 'Luke 12:37']) // ordinary words that happen to be in a verse the sermon expects
+  assert.equal(findLoose('Matthew 7 verse 3. Is it supposed to open it immediately or wait?', kjv, luke), null)
+  assert.equal(findLoose('like men who wait for their master to return from the wedding', kjv, luke), 'Luke 12:36') }
+assert.equal(findMove('can we have the last verse of that chapter'), undefined, 'the last verse of a chapter is not "previous verse"')
+{ // The AI brain: what gets asked, what gets cut, how answers are read
+  const { cleanWords, plain, worthAsking, wordsKey, readRef, question } = await import('./src/brain.ts')
+  assert.deepEqual(cleanWords('Not that one. जी, याद तो भी है।'), { bad: true, text: 'Not that one.' }, 'words in another script are cut')
+  assert.deepEqual(cleanWords('Ẹ jẹ́ ká gbàdúrà, “amen”'), { bad: false, text: 'Ẹ jẹ́ ká gbàdúrà, “amen”' }, 'Yoruba accents stay')
+  assert.equal(wordsKey('Verse five.'), wordsKey('verse 5'))
+  for (const t of ['John 3:16', 'next verse', 'verse 5', 'Turn to Romans chapter 8 verse 28']) assert.ok(plain(t), t)
+  for (const t of ['Let us go two verses down', 'I meant Second Peter', 'five', 'Psalm one nineteen, one oh five', 'Genesis 3']) assert.ok(worthAsking(t), t)
+  for (const t of ['Amen', 'next verse', '']) assert.ok(!worthAsking(t), t)
+  assert.equal(readRef('2 Peter 1:3-4').text, '2 Peter 1:3-4')
+  assert.deepEqual([readRef('Genesis 3:last').text, readRef('Genesis 3:last').last], ['Genesis 3', true])
+  assert.equal(readRef('the book of'), null)
+  const t = { at: 100_000, text: 'verse 5', on: 'Genesis 3:1' }
+  assert.deepEqual(question(t, [{ at: 1, text: 'old' }, { at: 97_000, text: 'Genesis 3', did: 'Genesis 3' }, t], ['Genesis 3'], 'KJV').before, [{ ago: 3, text: 'Genesis 3', did: 'Genesis 3' }], 'the last minute only, without itself')
+}
+{ // Following the sermon: expected verses are found from fewer words, and only when the words point to them
+  const { readSermon } = await import('./src/brain.ts')
+  const s = readSermon({ notes: 'The prodigal son', expect: ['Luke 15:11-24', 'Romans 8:28', 'nonsense', 'Genesis 3'] })
+  assert.equal(s.expect.join(), 'Luke 15:11-24,Romans 8:28')
+  assert.ok(s.verses.has('Luke 15:20') && s.verses.size === 15)
+  const said = 'but while he was still a long way off his father saw him and ran and kissed'
+  assert.equal(findLoose(said, kjv, s.verses), 'Luke 15:20')
+  for (const t of ['I remember when my own father came to see me in school and he brought food for me', 'good morning church please greet the person beside you and tell them you look good', 'we love God and all things in our lives are for his glory'])
+    assert.equal(findLoose(t, kjv, s.verses), null, t)
+}
+{ // Following the reader: a chapter moves on verse by verse, uploaded slides too, and ordinary talk moves nothing
+  const { followReader, withoutFooters } = await import('./src/follow.ts')
+  const psalm = kjv.books.find(b => b.id === 'PSA').chapters[22]
+  const go = (text, slides, at = 0) => { let i = at, said = []; for (const w of text.split(/\s+/)) { said.push(w); const r = followReader(said.join(' '), slides, i); if (r.to !== undefined) { i = r.to; said = [] } } return i }
+  assert.equal(go(psalm[0], psalm), 1, 'the end of verse 1 brings up verse 2')
+  assert.equal(go(psalm.slice(0, 4).join(' '), psalm), 4)
+  assert.equal(go('The Lord is my shepherd. What does that mean? It means someone is looking after you every day of your life', psalm), 0, 'stopping halfway to explain it stays on the verse')
+  assert.equal(go('good morning everybody please find your seat and switch off your phone', psalm), 0)
+  const deck = withoutFooters([['Our Goals', 'Open three new branches', 'Train every member of staff', 'Lagos Office 1'], ['The Budget', 'Forty million for equipment', 'Lagos Office 2'], ['Next Steps', 'Hire two managers by March', 'Lagos Office 3']])
+  assert.ok(!deck.join().includes('Lagos Office'), 'a line on every page is a footer')
+  assert.equal(go('our goals open three new branches train every member of staff', deck), 1)
+  assert.equal(go(psalm[5], psalm, 5), 5, 'the last one stays up')
+  // Readers don't go in order: skipping to the end, stopping early, jumping ahead, going back, and reading from another version
+  const first = (i, n) => psalm[i].split(' ').slice(0, n).join(' '), last = (i, n) => psalm[i].split(' ').slice(-n).join(' ')
+  assert.equal(go(`${first(3, 7)} ${last(3, 6)}`, psalm, 3), 4, 'the first words, then the end: next verse')
+  assert.equal(go(`${first(1, 6)} ${first(4, 11)}`, psalm, 1), 4, 'jumps ahead')
+  assert.equal(go(`${first(4, 6)} ${first(1, 10)}`, psalm, 4), 1, 'goes back')
+  const web23 = JSON.parse(readFileSync('public/bibles/WEB.json', 'utf8')).books.find(b => b.id === 'PSA').chapters[22]
+  assert.equal(followReader(web23[3], psalm, 3, [web23]).to, 4, 'read from another version')
+}
+{ // The helper: the app's memory reaches the AI, its answer comes back, and older apps still get their list
+  const worker = (await import('./ai/worker.js')).default, real = globalThis.fetch
+  let sent
+  const call = async (body, reply) => {
+    globalThis.fetch = async (_u, o) => { sent = JSON.parse(o.body); return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(reply) }] } }] }) }
+    try { return await (await worker.fetch(new Request('http://x', { method: 'POST', headers: { Origin: 'http://localhost:5174' }, body: JSON.stringify(body) }), { GEMINI_API_KEY: 'k' })).json() } finally { globalThis.fetch = real }
+  }
+  assert.deepEqual(await call({ brain: { said: 'verse 5', on: 'Genesis 3:1', before: [{ ago: 3, text: 'Genesis 3', did: 'Genesis 3' }] } }, { action: 'open', ref: 'Genesis 3:5', sure: true }), { action: 'open', ref: 'Genesis 3:5', sure: true })
+  assert.match(sent.contents[0].parts[0].text, /\[3 s ago\] Genesis 3 \(app showed: Genesis 3\)[^]*said: verse 5/)
+  assert.deepEqual(await call({ text: 'the Lord is my shepherd I shall not want' }, { verses: ['Psalm 23:1'] }), { transcript: '', quotes: [], verses: ['Psalm 23:1'] })
+}
+{ // Sermons: words fill a part, a finished or edited part is left alone, and an answer that shortens the sermon isn't used
+  const { addWords, tidied, clock, paragraphs, changes, places } = await import('./src/sermon.ts')
+  let s = { id: 'a', at: 0, last: 0, title: '', parts: [], recs: [] }
+  s = addWords(addWords(s, 'Praise the Lord.', 1), 'Turn to John 3.', 2)
+  assert.deepEqual([s.parts, s.last], [[{ raw: 'Praise the Lord. Turn to John 3.' }], 2])
+  s = addWords({ ...s, parts: [{ ...s.parts[0], text: 'Praise the Lord! Turn to John 3.' }] }, 'For God so loved', 3)
+  assert.deepEqual(s.parts.map(p => p.raw), ['Praise the Lord. Turn to John 3.', 'For God so loved'])
+  assert.equal(addWords({ ...s, parts: [{ raw: 'x'.repeat(3000) }] }, 'more', 4).parts.length, 2)
+  const raw = 'and he said um he said unto them judge not that ye be not judged'
+  assert.equal(tidied(raw, ' And he said unto them, “Judge not, that ye be not judged.” '), 'And he said unto them, “Judge not, that ye be not judged.”')
+  assert.equal(tidied(raw, 'Jesus taught about judging.'), undefined); assert.equal(tidied(raw, undefined), undefined)
+  const say = (list, wait) => list.reduce((x, w, i) => addWords(x, w, 1000 + i * wait), { id: 'a', at: 0, last: 0, title: '', parts: [], recs: [] }).parts[0].raw.split('\n\n').length
+  const line = 'We are still holding what our brother did to us, and it is heavy on us today.'
+  assert.equal(say([line, line], 6000), 1, 'talking on'); assert.equal(say([line, line, line], 12_000), 2, 'a pause'); assert.equal(say(Array(12).fill(line), 6500), 2, 'a long paragraph ends at a sentence')
+  const marks = (x, y) => changes(x, y).map(b => ({ same: '', out: '-', in: '+' })[b.is] + b.t).join('|')
+  assert.equal(marks('um the salmon is about is about faith today', 'The sermon is about faith today.\n\nẸ kú àárọ̀'), '-um|The|-salmon is about|+sermon|is about faith today.\n\n|+Ẹ kú àárọ̀')
+  assert.equal(marks('god is good', 'God is good.'), 'God is good.'); assert.equal(marks('', 'a'), '+a'); assert.equal(marks('a', ''), '-a')
+  assert.equal(places([{ raw: 'um the salmon is', text: 'The sermon is' }, { raw: 'as heard' }]), 2)
+  const long = paragraphs(Array(20).fill(line).join(' ')).split('\n\n')
+  assert.ok(long.length > 2 && long.every(p => p.endsWith('.') && p.length < 800)); assert.equal(long.join(' '), Array(20).fill(line).join(' '), 'no word lost')
+  assert.deepEqual([clock(65), clock(3725)], ['1:05', '1:02:05'])
+  const worker = (await import('./ai/worker.js')).default, real = globalThis.fetch, urls = []
+  globalThis.fetch = async (u, o) => { urls.push(u + o.body); return Response.json({ candidates: [{ content: { parts: [{ text: '{"text":"Judge not."}' }] } }] }) }
+  try {
+    const r = await worker.fetch(new Request('http://x', { method: 'POST', headers: { Origin: 'http://localhost:5174' }, body: JSON.stringify({ clean: raw, before: 'Turn to Matthew 7.' }) }), { GEMINI_API_KEY: 'k' })
+    assert.deepEqual(await r.json(), { text: 'Judge not.' }); assert.match(urls[0], /before: Turn to Matthew 7[^]*speech: and he said um/); assert.doesNotMatch(urls[0], /gemma/)
+  } finally { globalThis.fetch = real }
+}
 console.log('ok')
 
 // Hymnal: every hymn parses into slides, and a chorus repeats after each verse.
@@ -156,6 +261,25 @@ console.log('ok')
 }
 console.log('hymnal ok')
 
+{ // The helper goes to the next model when one's free limit is used up, and leaves that one alone for a while
+  const worker = (await import('./ai/worker.js')).default, real = globalThis.fetch, asked = []
+  globalThis.fetch = async u => { const m = /models\/([^:]+)/.exec(u)[1]; asked.push(m); return m === 'gemini-3.1-flash-lite' ? new Response('{"quotaId":"GenerateRequestsPerDayPerProject"}', { status: 429 }) : Response.json({ candidates: [{ content: { parts: [{ text: '{"action":"clear"}' }] } }] }) }
+  const go = async () => (await worker.fetch(new Request('http://x', { method: 'POST', headers: { Origin: 'http://localhost:5174' }, body: JSON.stringify({ brain: { said: 'clear the screen' } }) }), { GEMINI_API_KEY: 'k' })).json()
+  try { assert.equal((await go()).action, 'clear'); assert.equal((await go()).action, 'clear') } finally { globalThis.fetch = real }
+  assert.deepEqual(asked, ['gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-flash-lite-latest'])
+  // A model that hangs doesn't hold up the answer, and when every Gemini hangs the backup still answers
+  let hung = 0
+  const slow = hang => async (u, o) => (hang.some(h => u.includes(h)) && (hang[0] === 'gemini' || !hung++) ? new Promise((_, no) => o.signal.addEventListener('abort', () => no(new Error('late')))) : Response.json({ candidates: [{ content: { parts: [{ text: '{"action":"clear"}' }] } }] }))
+  const timed = async hang => { globalThis.fetch = slow(hang); const t = Date.now(), alive = setInterval(() => {}, 100); try { return { out: await go(), ms: Date.now() - t } } finally { clearInterval(alive); globalThis.fetch = real } }
+  const one = await timed(['gemini-flash-lite-latest']), all = await timed(['gemini'])
+  assert.ok(one.out.action === 'clear' && one.ms < 2000, `a second try answers: ${one.ms} ms`)
+  assert.ok(all.out.action === 'clear' && all.ms < 4000, `backup answers: ${all.ms} ms`)
+}
+{ // The transcriber is told the names in the lineup, the slides and the talk
+  const { names } = await import('./src/brain.ts')
+  const got = names({ id: 'a', kind: 'pdf', title: 'x', index: 0, slides: ['We edit worker.js with Precious in Port Harcourt', 'COVID-19 in Lagos'], lineup: [] })
+  assert.deepEqual(got, ['worker.js', 'Precious', 'Port', 'Harcourt', 'COVID-19', 'Lagos'])
+}
 // Live relay: with two presenters, a stale resend must not replace a newer change.
 {
   const { createServer } = await import('node:http')
@@ -172,6 +296,7 @@ console.log('hymnal ok')
   await post({ title: 'after', changedAt: 3 })
   while (!/"after"/.test(text)) text += new TextDecoder().decode((await reader.read()).value)
   assert.ok(!/"old"/.test(text), 'stale presenter resend ignored')
+  assert.ok(Math.abs(Date.now() - +/"now":(\d+)/.exec(text)?.[1]) < 5000, 'the relay sends its own time, for devices whose clock is wrong')
   reader.cancel(); srv.close()
   console.log('relay ok')
 }
@@ -188,3 +313,50 @@ console.log('hymnal ok')
   const ch = 'Trust and obey\nfor there is no other way\nto be happy in Jesus\nbut to trust and obey'
   const obey = [{ key: 'to', slides: ['When we walk with the Lord\nand with all who will trust and obey', ch, 'Not a burden we bear\nbut is blest if we trust and obey', ch] }]
   assert.equal(findSong('happy in Jesus but to trust and obey not', obey, { key: 'to', index: 2 })?.index, 1, 'a chorus line heard as the next verse starts is the chorus just left, not the next one') }
+
+{ const { screenProblem } = await import('./src/screens.ts')
+  const own = { label: 'Laptop', isPrimary: true, width: 1920, height: 1080 }, epson = { label: 'EPSON PJ', isPrimary: false, width: 1920, height: 1080 }, drops = []
+  assert.equal(screenProblem([own], [own], drops, 0), undefined, 'one screen all along is no problem')
+  assert.match(screenProblem([own, epson], [own], drops, 1000), /^Projector disconnected\nCheck that EPSON PJ/)
+  assert.equal(screenProblem([own], [own, epson], drops, 5000), '', 'back: the warning goes')
+  assert.match(screenProblem([own, epson], [own], drops, 9000), /keeps cutting out/)
+  assert.equal(screenProblem([own], [own, epson], drops, 12_000), undefined, 'a loose cable stays reported when it comes back')
+  assert.match(screenProblem([own, epson], [own], drops, 400_000), /^Projector disconnected/, 'old drops are forgotten')
+  assert.match(screenProblem([own], [own, { ...epson, width: 640, height: 480 }], [], 0), /640 × 480/) }
+
+{ const { keepOnProjector } = await import('./electron/projector.mjs')
+  const { EventEmitter } = await import('node:events')
+  const tick = () => new Promise(r => setTimeout(r, 5))
+  const main = { id: 1, bounds: { x: 0 } }, proj = { id: 2, bounds: { x: 1920 } }
+  let all = [main, proj]
+  const screen = Object.assign(new EventEmitter(), { getAllDisplays: () => all, getPrimaryDisplay: () => main, getDisplayMatching: b => all.find(d => d.bounds.x === b.x) ?? main })
+  const w = Object.assign(new EventEmitter(), { b: proj.bounds, full: true, min: false, isDestroyed: () => false, isMinimized: () => w.min, isFullScreen: () => w.full, getBounds: () => w.b, setBounds: b => { w.b = b }, setFullScreen: f => { w.full = f; w.emit(f ? 'enter-full-screen' : 'leave-full-screen') }, minimize: () => { w.min = true }, restore: () => { w.min = false } })
+  keepOnProjector(screen, 0)(w); await tick()
+  all = [main]; w.b = main.bounds; w.emit('moved'); screen.emit('display-removed', {}, proj); await tick()
+  assert.ok(w.min, 'cable out: the projector window is put away, not over the operator')
+  all = [main, { id: 9, bounds: { x: 1920 } }]; screen.emit('display-added', {}, all[1]); await tick()
+  assert.deepEqual([w.min, w.full, w.b.x], [false, true, 1920], 'cable back: it goes up on the projector again') }
+
+{ const P = await import('./src/plan.ts')
+  const at = (m, d, h = 12) => new Date(2027, m - 1, d, h).getTime(), u = { plan: 'premium', since: at(1, 31), from: at(1, 31), ai: 0, extra: 0, cleaned: ['a'] }
+  assert.equal(P.ACTIVE, false, 'plans stay off until the user says activate')
+  assert.ok(P.allowed('report') && P.ask('ai') && P.canListen() && P.fits(9e12, 9e12), 'off: nothing is locked or limited')
+  assert.deepEqual(P.month(at(1, 31), at(2, 10)), [new Date(2027, 0, 31).getTime(), new Date(2027, 1, 28).getTime()], 'the 31st in a short month is its last day')
+  assert.equal(P.month(at(1, 31), at(3, 5))[1], new Date(2027, 2, 31).getTime(), 'and it goes back to the 31st')
+  assert.equal(P.upToDate({ ...u, ai: 500 }, at(2, 27)).ai, 500)
+  assert.deepEqual([P.upToDate({ ...u, ai: 500, extra: 60 }, at(3, 1)).ai, P.upToDate({ ...u, ai: 500, extra: 60 }, at(3, 1)).extra], [0, 60], 'a new month: hours come back, bought ones stay')
+  const t = { ...u, plan: 'trial', trial: at(3, 7, 9), from: at(3, 7, 9), ai: 120 }
+  assert.ok(P.mustStop(t) && P.minutesLeft(P.upToDate(t, at(3, 8, 7))) === 120, 'trial: stops at two hours, back the next day')
+  assert.equal(P.upToDate(t, at(3, 9, 23)).plan, 'trial'); assert.equal(P.upToDate(t, at(3, 10, 0)).plan, 'free', 'Sunday, Monday, Tuesday, then it ends')
+  const over = P.spend({ ...u, ai: 595, extra: 10 }, 20)
+  assert.deepEqual([over.ai, over.extra, P.minutesLeft(over), P.mustStop(over)], [605, 0, 0, false], 'month first, then bought hours, then the grace')
+  assert.ok(P.mustStop({ ...u, ai: 660 }))
+  assert.deepEqual([P.can('guest', 'ai'), P.can('free', 'stage'), P.can('premium', 'ai'), P.can('premium', 'deck'), P.can('trial', 'deck'), P.can('pro', 'report')], [false, false, true, false, true, true])
+  assert.deepEqual([P.size(0), P.size(5e8), P.size(1e9), P.time(252), P.naira(15000)], ['0 MB', '500 MB', '1 GB', '4 h 12 min', '₦15,000']) }
+
+// Every moving background has its picture (a missing one would show only a plain gradient).
+{
+  const { readFileSync } = await import('node:fs'), src = f => readFileSync(new URL(`./src/${f}`, import.meta.url), 'utf8')
+  const ids = [...src('motion.tsx').matchAll(/id: '(\w+)'.*c: \['#/g)].map(m => m[1]), pics = src('shaders.ts')
+  if (ids.length !== 36 || ids.some(id => !pics.includes(`\n  ${id}: \`vec3`) && !new RegExp(`\\n  ${id}: \`float|\\n  ${id}: \`vec3`).test(pics))) throw Error('a background has no picture')
+}

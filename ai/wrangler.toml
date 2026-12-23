@@ -5,4 +5,4 @@ main = "worker.js"
 compatibility_date = "2026-12-01"
 
 [vars]
-MODEL = "gemini-flash-lite-latest"
+MODEL = "gemini-3.1-flash-lite"

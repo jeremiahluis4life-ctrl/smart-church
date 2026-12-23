@@ -22,7 +22,7 @@ export const ready = new Promise(listening => createServer(async (req, res) => {
     let file = join(root, path)
     if (!file.startsWith(root) || !existsSync(file) || statSync(file).isDirectory()) file = join(root, 'index.html') // also blocks ../ escapes
     res.writeHead(200, { 'content-type': types[extname(file)] || 'application/octet-stream' })
-    createReadStream(file).pipe(res)
+    createReadStream(file).on('error', () => res.destroy()).pipe(res) // a rebuild can remove the file mid-request
   } catch (e) {
     res.writeHead(500)
     res.end('Server error')

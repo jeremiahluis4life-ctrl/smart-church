@@ -1,10 +1,42 @@
 import { useEffect, useState, type ComponentProps } from 'react'
-import { isScriptureLabel, TITLE_MAX, type ServiceItem, type Slide, type Theme, type Transition } from './data'
+import { formatDuration, isScriptureLabel, maskDuration, parseDuration, TITLE_MAX, type ServiceItem, type Slide, type Theme, type Transition } from './data'
 import { Icon } from './icons'
 import { Screen } from './Screen'
-import { TitleStyle } from './ui'
+import { Seg, TitleStyle } from './ui'
 
 /** Big view of one slide. Browse with ← →, send it live, or edit its text right here. */
+type Countdown = Extract<Slide, { kind: 'countdown' }>
+/** How long a countdown runs, or the time of day it counts to. Only a valid time reaches the slide, so a half-typed one never shows. */
+function TimerTime({ value, onChange }: { value: Countdown; onChange: (t: Pick<Countdown, 'minutes' | 'seconds' | 'until'>) => void }) {
+  const secs = value.seconds ?? (value.minutes ?? 5) * 60
+  const [text, setText] = useState(value.until ?? formatDuration(secs))
+  const length = (s: number) => { const n = Math.min(359_999, Math.max(1, s)); setText(formatDuration(n)); onChange({ minutes: undefined, seconds: n, until: undefined }) }
+  const isTime = (t: string) => /^\d{1,2}:[0-5]\d$/.test(t) && Number(t.split(':')[0]) < 24
+  const type = (raw: string) => {
+    const under = !value.until && /^0(:?)(\d{0,2})$/.exec(raw), t = under ? (under[1] || under[2] ? `0:${under[2]}` : '0') : maskDuration(raw) // a leading 0 means seconds only
+    setText(t)
+    if (value.until) { if (isTime(t)) onChange({ minutes: undefined, seconds: undefined, until: t }) }
+    else if (parseDuration(t)) onChange({ minutes: undefined, seconds: parseDuration(t) * (t.includes(':') ? 1 : 60), until: undefined }) // "12" is 12 minutes; 0:45 is 45 seconds
+  }
+  const bad = value.until ? !isTime(text) : !parseDuration(text)
+  return (
+    <div className="timer-ed">
+      <Seg full label="Timer" value={value.until ? 'until' : 'length'} onChange={v => {
+        if (v === 'length') return length(secs)
+        const d = new Date(Math.ceil((Date.now() + 60_000) / 1_800_000) * 1_800_000), t = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}` // the next half hour
+        setText(t); onChange({ minutes: undefined, seconds: undefined, until: t })
+      }} options={[{ value: 'length', label: 'Length' }, { value: 'until', label: 'Until a time' }]} />
+      <div className="timer-ed__row">
+        {!value.until && <button className="btn btn--ghost btn--icon" aria-label="One minute less" disabled={secs <= 60} onClick={() => length(secs - 60)}>−</button>}
+        <input className="field field--time" autoFocus value={text} inputMode="numeric" aria-invalid={bad} aria-label={value.until ? 'Count down to this time, 24-hour' : 'Length, minutes and seconds'} onFocus={e => e.target.select()} onChange={e => type(e.target.value)} onBlur={() => setText(value.until ?? formatDuration(secs))} />
+        {!value.until && <button className="btn btn--ghost btn--icon" aria-label="One minute more" onClick={() => length(secs + 60)}>+</button>}
+      </div>
+      {value.until ? <p className="muted">24-hour time, like 10:30 or 18:00.</p>
+        : <div className="chips">{[5, 10, 15, 30].map(m => <button key={m} className={`chip ${secs === m * 60 ? 'is-on' : ''}`} aria-pressed={secs === m * 60} onClick={() => length(m * 60)}>{m} min</button>)}</div>}
+    </div>
+  )
+}
+
 export function Lightbox({ item, theme, index, liveIndex, live, startedAt, transition, startEditing, onIndex, onClose, onGoLive, onSave, onStyle }: {
   /** What sits on top of the live slide on the projector (corner timer, messages, logo, black/clear), shown when this is the live slide. */
   live?: Partial<ComponentProps<typeof Screen>>
@@ -73,7 +105,7 @@ export function Lightbox({ item, theme, index, liveIndex, live, startedAt, trans
       <div className={`lightbox__stage ${editing ? 'is-editing' : ''}`}>
         <button className="lightbox__nav" onClick={() => go(-1)} disabled={editing || index === 0} aria-label="Previous slide"><Icon name="chevronLeft" size={28} /></button>
         <div className="lightbox__screen">
-          <Screen slide={editing ? draft : slide} theme={theme} bg={item.bg} transition={editing ? 'cut' : transition} startedAt={index === liveIndex ? startedAt : shown?.kind === 'title' ? stamp : undefined} {...(index === liveIndex && !editing ? live : undefined)} />
+          <Screen slide={editing ? draft : slide} theme={theme} bg={item.bg} transition={editing ? 'cut' : transition} startedAt={editing && draft.kind === 'countdown' ? undefined : index === liveIndex ? startedAt : shown?.kind === 'title' ? stamp : undefined} {...(index === liveIndex && !editing ? live : undefined)} />
         </div>
         <button className="lightbox__nav" onClick={() => go(1)} disabled={editing || index === count - 1} aria-label="Next slide"><Icon name="chevronRight" size={28} /></button>
 
@@ -89,8 +121,9 @@ export function Lightbox({ item, theme, index, liveIndex, live, startedAt, trans
               </>
             ) : (
               <>
-                <span className="label">Slide text</span>
-                <textarea className="field field--area" autoFocus value={words} onChange={e => setWords(e.target.value)} aria-label="Slide text" placeholder={isText ? 'Type your text here' : draft.kind === 'countdown' ? 'Words above the timer, e.g. Service begins in' : draft.kind === 'clock' ? 'Words above the time, e.g. Welcome' : 'Type words to show on top of this picture'} />
+                {draft.kind === 'countdown' && <TimerTime value={draft} onChange={t => setDraft({ ...draft, ...t })} />}
+                <span className="label">{draft.kind === 'countdown' ? 'Words above the timer' : 'Slide text'}</span>
+                <textarea className={`field field--area ${draft.kind === 'countdown' ? 'is-short' : ''}`} autoFocus={draft.kind !== 'countdown'} value={words} onChange={e => setWords(e.target.value)} aria-label="Slide text" placeholder={isText ? 'Type your text here' : draft.kind === 'countdown' ? 'Words above the timer, e.g. Service begins in' : draft.kind === 'clock' ? 'Words above the time, e.g. Welcome' : 'Type words to show on top of this picture'} />
                 {draft.kind === 'text' && <>
                   <span className="label">Label</span>
                   <input className="field" value={draft.label ?? ''} onChange={e => setDraft({ ...draft, label: e.target.value || undefined })} placeholder="e.g. Chorus" aria-label="Slide label" />

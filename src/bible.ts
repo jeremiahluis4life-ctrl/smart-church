@@ -93,7 +93,7 @@ export const BUNDLED: Translation[] = [
 const API = 'https://bible.helloao.org/api'
 
 // Tiny key-value store in the same IndexedDB as media (store "kv").
-async function kv<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>) {
+export async function kv<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>) {
   const { openDb } = await import('./store')
   const store = (await openDb()).transaction('kv', mode).objectStore('kv')
   return new Promise<T>((resolve, reject) => {

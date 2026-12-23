@@ -1,20 +1,26 @@
+import { NO_PROJECTOR, useScreens, type ScreenInfo } from './screens'
 import { TEXT_FX } from './motion'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { defaultSettings, defaultTheme, kindPlural, setDefaultTheme, describeTheme, sectionTone, seedSongs, seedThemes, songSlides, lyricsToSlides, THEME_RENAMES, THEMES_RETIRED, uid, isScriptureLabel, titlePresets, type Background, type Schedule, type ServiceItem, type Settings, type Slide, type Song, type Theme } from './data'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { countdownName, defaultSettings, defaultTheme, kindPlural, setDefaultTheme, describeTheme, sectionTone, seedSongs, seedThemes, songSlides, lyricsToSlides, THEME_RENAMES, THEMES_RETIRED, uid, isScriptureLabel, titlePresets, type Background, type Schedule, type ServiceItem, type Settings, type Slide, type Song, type Theme } from './data'
 import { SongEditor, TextEditor, ThemeEditor } from './Editors'
 import { hymns } from './hymns'
 import { Library, type AddItem, type ShowScripture } from './Library'
 import { useObs } from './obs'
-import { countdownLeft, Mark, Screen } from './Screen'
+import { Brand } from './Brand'
+import { useBubble } from './bubble'
+import { countdownLeft, Screen } from './Screen'
 import { SettingsPanel, type Usage } from './Settings'
 import { autoDimFor, download, media, mmss, publishLive, useMediaUrl, useNow, useOnline, usePresenter, useRemoteCommands, useSaved, type Corner, type Live, type MediaInfo, type Mode } from './store'
 import { Icon, type IconName } from './icons'
 import { Lightbox } from './Lightbox'
 import { ListenPanel } from './Listen'
+import { RecordButton, Sermons } from './Sermons'
+import { allowed, ask, canListen, usePlan } from './plan'
+import { Plans, Profile, Tag, usePlanClock } from './Plans'
 import type { Hymn } from './hymns'
 import { AI_URL, currentTranslation, useListener, warmUp } from './listening'
-import { BOOKS, CHAPTERS, chapter as chapterVerses, lookup, parseRef } from './bible'
-import { Dropdown, Preloader, ProgressBar, Resizer, Seg, Sheet, useToast } from './ui'
+import { apiBibleTranslations, BOOKS, BUNDLED, CHAPTERS, chapter as chapterVerses, lookup, onlineTranslations, parseRef, savedTranslations, type Translation } from './bible'
+import { Alert, Dropdown, Preloader, ProgressBar, Resizer, Seg, Sheet, useToast } from './ui'
 
 type Pane = 'library' | 'service' | 'slides' | 'live'
 type At = { itemId: string; index: number } | null
@@ -30,6 +36,8 @@ export default function App() {
   const [selectedId, setSelectedId] = useSaved<string | null>('selected', null)
   const [liveAt, setLiveAt] = useSaved<At>('liveAt', null)
   const [previewAt, setPreviewAt] = useState<At>(null)
+  const heardAt = useRef<At>(null) // the Preview slide the AI put there, not the operator
+  const hear = (at: NonNullable<At>) => { heardAt.current = at; setPreviewAt(at) }
   const [audioAt, setAudioAt] = useState<At>(null)
   const [mode, setMode] = useSaved<Mode>('mode', 'normal') // Logo/Black/Clear survive a reload until turned off
   // Everything on the screens is saved, so reloading the presenter mid-service doesn't blank the projector.
@@ -40,17 +48,19 @@ export default function App() {
   const [stageMsg, setStageMsg] = useSaved('stageMsg', '')
   const [startedAt, setStartedAt] = useSaved('startedAt', Date.now())
   const [serviceStart, setServiceStart] = useSaved<number | undefined>('serviceStart', undefined)
-  const [video, setVideo] = useState<Live['video']>({ playing: true, token: 0, muted: false })
+  const [video, setVideo] = useSaved<Live['video']>('video', { playing: true, token: 0, muted: false }) // saved: a reload must not restart the projector's video
   const [mediaList, setMediaList] = useState<MediaInfo[]>([])
   const [mediaReady, setMediaReady] = useState(false)
   const [fontsReady, setFontsReady] = useState(false)
   const [pane, setPane] = useState<Pane>('slides')
   const [editing, setEditing] = useState<'song' | 'newSong' | 'text' | 'theme' | 'newTheme' | null>(null)
   const [sheet, setSheet] = useState(false)
-  const [sent, setSent] = useSaved<{ slide: Slide; theme: Theme; bg?: Background } | null>('sent', null)
+  const [sermons, setSermons] = useState(false)
+  const [sent, setSent] = useSaved<{ slide: Slide; theme: Theme; bg?: Background; bgSince?: number } | null>('sent', null)
   const [zoom, setZoom] = useState<{ itemId: string; index: number; edit?: boolean } | null>(null)
   const [layout, setLayout] = useSaved('layout', LAYOUT)
   const [notify, toastView] = useToast()
+  const screens = useScreens()
   const [presenter, takeOver] = usePresenter()
   const online = useOnline()
   const obs = useObs()
@@ -62,10 +72,14 @@ export default function App() {
     media.all().then(rows => setMediaList(rows.map(({ blob: _, ...info }) => info)), () => notify('Media storage is unavailable in this browser')).finally(() => setMediaReady(true))
     document.fonts.ready.then(() => setFontsReady(true))
   }, [notify])
-  useEffect(() => {
-    document.documentElement.dataset.ui = settings.ui
-    document.documentElement.dataset.motion = settings.reduceMotion ? 'reduced' : ''
-  }, [settings.ui, settings.reduceMotion])
+  useLayoutEffect(() => { // before the first paint, so light never flashes dark
+    const light = matchMedia('(prefers-color-scheme: light)')
+    const apply = () => { document.documentElement.dataset.ui = settings.ui === 'system' ? (light.matches ? 'light' : 'dark') : settings.ui }
+    apply()
+    light.addEventListener('change', apply)
+    return () => light.removeEventListener('change', apply)
+  }, [settings.ui])
+  useEffect(() => { document.documentElement.dataset.motion = settings.reduceMotion ? 'reduced' : '' }, [settings.reduceMotion])
 
   // One-time move to the 5 plainly named built-in styles; styles you renamed or use are left alone.
   useEffect(() => {
@@ -97,11 +111,12 @@ export default function App() {
   const liveSlide = liveAt && sent ? sent.slide : null
   const liveTheme = sent?.theme ?? themeOf(liveItem)
   const liveBg = sent ? sent.bg : liveItem?.bg
-  const liveStale = !!(liveItem && sent && (liveItem.bg !== sent.bg || themeOf(liveItem) !== sent.theme || slideAt(liveAt) !== sent.slide))
+  const liveStale = !!(liveItem && sent && JSON.stringify([liveItem.bg, themeOf(liveItem), slideAt(liveAt)]) !== JSON.stringify([sent.bg, sent.theme, sent.slide]))
   const nextPos = step(service, liveAt, 1)
   const nextItem = service.find(i => i.id === nextPos?.itemId)
   const nextSlide = slideAt(nextPos)
-  const queued = settings.previewFirst && previewAt && slideAt(previewAt) && !(previewAt.itemId === liveAt?.itemId && previewAt.index === liveAt?.index) ? previewAt : null
+  // A countdown leads to what sits under it in the lineup; only a slide the operator puts in Preview while it runs changes that.
+  const queued = settings.previewFirst && previewAt && slideAt(previewAt) && !(liveSlide?.kind === 'countdown' && previewAt === heardAt.current) && !(previewAt.itemId === liveAt?.itemId && previewAt.index === liveAt?.index) ? previewAt : null
   const queuedItem = queued && service.find(i => i.id === queued.itemId)
   // What the stage shows as Next: the slide queued in Preview when there is one, else the next in the service.
   const upItem = queued ? queuedItem || undefined : nextItem
@@ -114,7 +129,10 @@ export default function App() {
     return () => clearTimeout(t)
   }, [corner, setCorner])
   // Layers the projector draws over the live slide; the Live monitor and its expanded view both show them.
-  const onScreen = { mode, alert, alertStyle, alertPlace, alertSize, video: { ...video, muted: true }, logoId: settings.logoId, logoPosition: settings.logoPosition, logoSize: settings.logoSize, churchName: settings.churchName, corner }
+  const onScreen = { mode, alert, alertStyle, alertPlace, alertSize, video: { ...video, muted: true }, logoId: settings.logoId, logoPosition: settings.logoPosition, logoSize: settings.logoSize, churchName: settings.churchName, corner, bgSince: sent?.bgSince }
+  // Black and the big centre logo take the video off the screens; coming back starts it again, on all of them.
+  const covered = mode === 'black' || (mode === 'logo' && settings.logoPosition === 'center'), wasCovered = useRef(covered)
+  useEffect(() => { if (wasCovered.current && !covered) setVideo(v => ({ ...v, from: Date.now(), at: 0 })); wasCovered.current = covered }, [covered, setVideo])
   const [projectorLook, setProjectorLook] = useSaved<'slides' | 'stage'>('projectorLook', 'slides')
   const [stageAt, setStageAt] = useSaved<{ itemId: string; index: number; startedAt: number } | null>('stageAt', null)
   const stageItem = stageAt ? service.find(i => i.id === stageAt.itemId) : undefined
@@ -124,35 +142,41 @@ export default function App() {
     if (!presenter) return // another window is driving the screens
     publishLive({
       slide: liveSlide?.kind === 'audio' ? null : liveSlide, next: upSlide, nextTheme: upItem && themeOf(upItem), nextBg: upItem?.bg, theme: liveTheme, bg: liveBg, mode, alert, alertStyle, alertPlace, alertSize, stageMsg, stageSlide, corner, projectorLook,
-      title: liveItem?.title ?? '', startedAt, serviceStart, transition: settings.transition, video,
+      title: liveItem?.title ?? '', startedAt, serviceStart, transition: settings.transition, video, bgSince: sent?.bgSince,
       logoId: settings.logoId, logoPosition: settings.logoPosition, logoSize: settings.logoSize, videoControls: settings.videoControls, reduceMotion: settings.reduceMotion, churchName: settings.churchName, items: service.filter(i => i.slides.length && i.kind !== 'audio').map(i => ({ id: i.id, title: i.title })),
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [presenter, liveSlide, liveTheme, liveBg, upSlide, upItem, liveItem, themes, mode, alert, alertStyle, alertPlace, alertSize, stageMsg, stageSlide, corner, projectorLook, startedAt, serviceStart, settings, video, service])
 
-  const goLive = (itemId: string, index: number) => {
+  /** `by`: the AI showing something new, or only keeping up with a reader or singers. Black pressed by hand stays black for both, a cleared screen only comes back for something new. */
+  const goLive = (itemId: string, index: number, by?: 'ai' | 'follow') => {
     const item = service.find(i => i.id === itemId)
     const slide = item?.slides[index]
     if (!item || !slide) return
     if (slide.kind === 'audio') return setAudioAt({ itemId, index }) // audio plays under slides; never replaces the screen
     if (slide.kind === 'title' && mode === 'normal' && liveAt?.itemId === itemId && liveAt.index === index && sent?.slide === slide) return // a double-click must not replay a title that is already showing
     setLiveAt({ itemId, index })
+    if (settings.previewFirst && (!queued || slide.kind === 'countdown')) setPreviewAt({ itemId, index }) // nothing was waiting: Preview keeps up, so an old slide in it never counts as next
     if (item.draft) updateItem(itemId, { draft: false }) // shown on screen: keep it in the service
-    setSent({ slide, theme: themeOf(item), bg: item.bg })
-    setStartedAt(Date.now())
+    const theme = themeOf(item), look = (s: Slide, t: Theme, bg?: Background) => JSON.stringify([s.kind === 'title' && [s.preset, s.bgfx], bg ?? t.bg])
+    setSent({ slide, theme, bg: item.bg, bgSince: sent?.bgSince && look(sent.slide, sent.theme, sent.bg) === look(slide, theme, item.bg) ? sent.bgSince : Date.now() }) // the same background keeps moving under the next slide
+    if (mode !== 'normal' || slide.kind !== 'text' || sent?.slide !== slide) setStartedAt(Date.now()) // the same words sent again don't replay
     setServiceStart(s => s ?? Date.now())
-    setVideo(v => ({ ...v, playing: true }))
-    if (mode === 'black' || mode === 'clear') setMode('normal')
+    if (sent?.slide !== slide || !video.playing) setVideo(v => ({ ...v, playing: true, from: Date.now() }))
+    if ((mode === 'black' && !by) || (mode === 'clear' && by !== 'follow')) setMode('normal')
     const today = new Date().toISOString().slice(0, 10)
     if (item.kind === 'song' && item.songId && !usage.some(u => u.songId === item.songId && u.date === today)) {
       const song = songs.find(s => s.id === item.songId)
       setUsage([...usage, { songId: item.songId, title: item.title, ccli: song?.ccli, date: today }])
     }
   }
+  /** When this slide went live, if it is the one on screen. */
+  const liveSince = (itemId: string, index: number) => (liveAt?.itemId === itemId && liveAt.index === index ? startedAt : undefined)
   const move = (dir: 1 | -1) => {
     const first = service.find(i => i.slides.length && i.kind !== 'audio')
     const pos = liveAt ? step(service, liveAt, dir) : first && { itemId: first.id, index: 0 }
     if (!pos) return
+    verseAsk.current++ // moved by hand: a verse still loading doesn't come up over it
     goLive(pos.itemId, pos.index)
     setSelectedId(pos.itemId)
   }
@@ -160,7 +184,6 @@ export default function App() {
   moveRef.current = move
   // A countdown goes to the next slide at zero, unless you pressed "Stay here" (or it had already ended when it went live).
   const [stayAt, setStayAt] = useState(0)
-  // A slide waiting in Preview is the operator's choice, so the countdown goes there instead of the next slide in order.
   const autoNext = presenter && liveSlide?.kind === 'countdown' && liveSlide.next !== false && (!!nextPos || !!queued) && stayAt !== startedAt && countdownLeft(liveSlide, startedAt, Date.now()) > 0
   const autoRef = useRef(() => {})
   autoRef.current = () => (queued ? goLive(queued.itemId, queued.index) : move(1))
@@ -172,15 +195,15 @@ export default function App() {
   // A corner logo sits over the slide; Black, Clear and the big centre logo hide it.
   const titleHidden = mode === 'black' || mode === 'clear' || (mode === 'logo' && settings.logoPosition === 'center')
   const toggle = (m: Mode) => setMode(cur => (cur === m ? 'normal' : m))
-  const clickSlide = (itemId: string, index: number) => (settings.previewFirst ? setPreviewAt({ itemId, index }) : goLive(itemId, index))
-  const takePreview = () => previewAt && goLive(previewAt.itemId, previewAt.index)
+  const clickSlide = (itemId: string, index: number) => (settings.previewFirst ? setPreviewAt({ itemId, index }) : (verseAsk.current++, goLive(itemId, index)))
+  const takePreview = () => { if (previewAt) { verseAsk.current++; goLive(previewAt.itemId, previewAt.index) } }
 
   /** Songs that came from the hymnal get the hymn default. */
   const kindKey = (i: ServiceItem) => (i.kind === 'song' && hymns.some(h => h.title === songs.find(s => s.id === i.songId)?.title) ? 'hymn' : i.kind)
-  const addItem: AddItem = item => {
+  const addItem = (item: Parameters<AddItem>[0], heard = false) => {
     const themeId = item.themeId ?? defaultTheme(settings, item.kind)
     const full: ServiceItem = { ...item, id: uid(), themeId: themes.some(t => t.id === themeId) ? themeId : themes[0].id }
-    if (plan) { setPlanItems(s => [...s, full]); notify(`Added “${item.title}” to ${plan.name}`); return full.id }
+    if (plan && !heard) { setPlanItems(s => [...s, full]); notify(`Added “${item.title}” to ${plan.name}`); return full.id }
     setService(s => [...s, full])
     if (full.kind !== 'header') setSelectedId(full.id)
     if (full.kind === 'audio') setAudioAt({ itemId: full.id, index: 0 }) // ready in Live, paused
@@ -188,8 +211,8 @@ export default function App() {
     notify(`Added “${item.title}”`)
     return full.id
   }
-  const showScripture = ({ title, slides, kind = 'scripture' }: Parameters<ShowScripture>[0], keep: boolean, into?: string) => {
-    if (plan) { if (keep) addItem({ kind, title, slides, themeId: settings.scriptureTheme }); return } // no live preview while planning
+  const showScripture = ({ title, slides, kind = 'scripture' }: Parameters<ShowScripture>[0], keep: boolean, into?: string, heard = false) => {
+    if (plan && !heard) { if (keep) addItem({ kind, title, slides, themeId: settings.scriptureTheme }); return } // no live preview while planning
     const draft = service.find(i => (into ? i.id === into : i.draft))
     const id = draft?.id ?? uid()
     const themeId = themes.some(t => t.id === settings.scriptureTheme) ? settings.scriptureTheme : themes[0].id
@@ -203,8 +226,8 @@ export default function App() {
   const heardItem = useRef<{ id: string; chapter: string }>(undefined)
   const verseAsk = useRef(0) // the latest verse asked for: a slower, earlier one that loads after it is dropped
   const [goLiveSoon, setGoLiveSoon] = useState<string | { id: string; index: number }>()
-  useEffect(() => { const g = typeof goLiveSoon === 'string' ? { id: goLiveSoon, index: 0 } : goLiveSoon; if (g && service.some(i => i.id === g.id)) { goLive(g.id, g.index); setGoLiveSoon(undefined) } }, [service, goLiveSoon]) // eslint-disable-line react-hooks/exhaustive-deps
-  // Live listening puts spotted verses and quotes in Preview, ready to take live.
+  useEffect(() => { const g = typeof goLiveSoon === 'string' ? { id: goLiveSoon, index: 0 } : goLiveSoon; if (g && service.some(i => i.id === g.id)) { goLive(g.id, g.index, 'ai'); setGoLiveSoon(undefined) } }, [service, goLiveSoon]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Live listening puts spotted verses in Preview, ready to take live.
   // Once Listen has been used, load the speech model quietly after startup so pressing Listen is instant.
   useEffect(() => { if (localStorage.getItem('sc1:listenUsed') && !AI_URL) { const t = setTimeout(warmUp, 4000); return () => clearTimeout(t) } }, [])
   // Everything the AI can follow while the church sings: your songs, plus hymnal hymns not yet among them.
@@ -216,7 +239,59 @@ export default function App() {
       ...hymnal.filter(h => !mine.has(h.title.toLowerCase())).map(h => ({ key: `hymn:${h.title}`, slides: lyricsToSlides(h.lyrics, { arrangement: h.arrangement }).map(x => (x.kind === 'text' ? x.text : '')) })),
     ]
   }, [songs, hymnal])
+  /** Put a passage heard by the AI in Preview (or live). A guess waits in Preview; `reload` fetches it again in a newly chosen Bible. */
+  const openVerse = async (ref: string, unsure = false, reload = false) => {
+    const straight = settings.listenLive && !unsure
+    const ask = ++verseAsk.current
+    // Inside the passage already up (a whole chapter, say): move the highlight to that verse instead of replacing it.
+    const p = /^(.+?) (\d+):(\d+)/.exec(ref)
+    const host = [previewAt?.itemId, liveAt?.itemId].map(id => service.find(i => i.id === id)).find(i => i && p && !reload && verseSlide(i, p[1], +p[2], +p[3]) >= 0)
+    if (host && p) {
+      const at = verseSlide(host, p[1], +p[2], +p[3])
+      setSelectedId(host.id)
+      hear({ itemId: host.id, index: at })
+      if (straight) goLive(host.id, at, 'ai')
+      heardItem.current = { id: host.id, chapter: `${p[1]} ${p[2]}` }
+      return notify(straight ? `Heard ${ref}, it’s live` : unsure ? `Maybe ${ref}? It’s in Preview` : `Heard ${ref}, it’s in Preview`)
+    }
+    let tr = await currentTranslation()
+    let per = 1
+    try { per = JSON.parse(localStorage.getItem('sc1:versesPerSlide') ?? '1') } catch {}
+    // The whole chapter, at the verse said: "next verse", "verse 14" or the operator's next slide carry on from there.
+    const chapter = ref.replace(/:.*/, '')
+    let r = await Promise.race([lookup(chapter, tr, per), new Promise<null>(done => setTimeout(done, tr.offline ? 15_000 : 4000, null))])
+    // An online Bible that can't be reached must not leave the old verse up: the same passage goes up in the KJV on this computer.
+    let instead = ''
+    if (!r && !tr.offline && (r = await lookup(chapter, BUNDLED[0], per))) { instead = ` in ${BUNDLED[0].code}: ${tr.code} didn’t load`; tr = BUNDLED[0] }
+    if (ask !== verseAsk.current) return // another verse was asked for while this one loaded
+    const at = r && p ? verseSlide({ slides: r.slides } as ServiceItem, r.title.replace(/ \d+$/, ''), +p[2], +p[3]) : 0
+    if (!r || at < 0) {
+      // Asked for a chapter or verse past the end: say where it ends, and leave the screen as it is.
+      const want = parseRef(ref)
+      if (!want) return
+      const last = CHAPTERS[BOOKS.indexOf(want.book)]
+      const verses = want.chapter <= last ? await chapterVerses(tr.id, want.book.id, want.chapter) : null
+      if (ask !== verseAsk.current) return
+      const note = want.chapter > last ? `${want.book.name} has ${last} chapters, there’s no chapter ${want.chapter}`
+        : verses && want.from && want.from > verses.length ? `${want.book.name} ${want.chapter} ends at verse ${verses.length}, there’s no verse ${want.from}` : ''
+      if (note) {
+        notify(note)
+        // Also on the projector for 4 s, so the preacher sees it too; a church message already showing is left alone.
+        const msg = note.replace(', there’s', '. There’s')
+        if (straight && !alert) { setAlert(msg); setTimeout(() => setAlert(a => (a === msg ? '' : a)), 4000) }
+      }
+      return note ? (want.chapter > last ? `Only ${last} chapters` : `Ends at verse ${verses!.length}`) : undefined
+    }
+    const into = heardItem.current?.chapter === chapter && service.some(i => i.id === heardItem.current!.id) ? heardItem.current.id : undefined
+    const id = showScripture({ title: `${r.title} ${tr.code}`, slides: r.slides }, false, into, true) // also while planning ahead: it goes to the lineup on screen, never into the plan
+    if (!id) return
+    heardItem.current = { id, chapter }
+    hear({ itemId: id, index: at })
+    if (straight) setGoLiveSoon({ id, index: at })
+    notify(straight ? `Heard ${ref}, it’s live${instead}` : unsure ? `Maybe ${ref}? It’s in Preview${instead}` : `Heard ${ref}, it’s in Preview${instead}`)
+  }
   const listener = useListener({
+    writeOnly: settings.listenWrite,
     songs: () => singable,
     onSong: (key, index) => {
       let id = service.find(i => i.kind === 'song' && (i.songId === key || (key.startsWith('hymn:') && i.title === key.slice(5))))?.id
@@ -229,76 +304,52 @@ export default function App() {
           const add = song
           setSongs(all => [add, ...all])
         }
-        id = addItem({ kind: 'song', songId: song.id, title: song.title, slides: songSlides(song, settings), themeId: settings.songTheme })
+        id = addItem({ kind: 'song', songId: song.id, title: song.title, slides: songSlides(song, settings), themeId: settings.songTheme }, true)
         if (!id) return
       }
       setSelectedId(id)
-      setPreviewAt({ itemId: id, index })
-      if (settings.listenLive) setGoLiveSoon({ id, index })
+      hear({ itemId: id, index })
+      if (settings.listenLive || liveAt?.itemId === id) { if (liveAt?.itemId === id) goLive(id, index, 'follow'); else setGoLiveSoon({ id, index }) }
     },
-    onVerse: async ref => {
-      const ask = ++verseAsk.current
-      // Inside the passage already up (a whole chapter, say): move the highlight to that verse instead of replacing it.
-      const p = /^(.+?) (\d+):(\d+)/.exec(ref)
-      const host = [previewAt?.itemId, liveAt?.itemId].map(id => service.find(i => i.id === id)).find(i => i && p && verseSlide(i, p[1], +p[2], +p[3]) >= 0)
-      if (host && p) {
-        const at = verseSlide(host, p[1], +p[2], +p[3])
-        setSelectedId(host.id)
-        setPreviewAt({ itemId: host.id, index: at })
-        if (settings.listenLive) goLive(host.id, at)
-        heardItem.current = { id: host.id, chapter: `${p[1]} ${p[2]}` }
-        return notify(settings.listenLive ? `Heard ${ref}, it’s live` : `Heard ${ref}, it’s in Preview`)
-      }
-      const tr = await currentTranslation()
-      let per = 1
-      try { per = JSON.parse(localStorage.getItem('sc1:versesPerSlide') ?? '1') } catch {}
-      // The whole chapter, at the verse said: "next verse", "verse 14" or the operator's next slide carry on from there.
-      const chapter = ref.replace(/:.*/, '')
-      const r = await lookup(chapter, tr, per)
-      if (ask !== verseAsk.current) return // another verse was asked for while this one loaded
-      const at = r && p ? verseSlide({ slides: r.slides } as ServiceItem, r.title.replace(/ \d+$/, ''), +p[2], +p[3]) : 0
-      if (!r || at < 0) {
-        // Asked for a chapter or verse past the end: say where it ends, and leave the screen as it is.
-        const want = parseRef(ref)
-        if (!want) return
-        const last = CHAPTERS[BOOKS.indexOf(want.book)]
-        const verses = want.chapter <= last ? await chapterVerses(tr.id, want.book.id, want.chapter) : null
-        if (ask !== verseAsk.current) return
-        const note = want.chapter > last ? `${want.book.name} has ${last} chapters, there’s no chapter ${want.chapter}`
-          : verses && want.from && want.from > verses.length ? `${want.book.name} ${want.chapter} ends at verse ${verses.length}, there’s no verse ${want.from}` : ''
-        if (note) {
-          notify(note)
-          // Also on the projector for 4 s, so the preacher sees it too; a church message already showing is left alone.
-          const msg = note.replace(', there’s', '. There’s')
-          if (!alert) { setAlert(msg); setTimeout(() => setAlert(a => (a === msg ? '' : a)), 4000) }
-        }
-        return note ? (want.chapter > last ? `Only ${last} chapters` : `Ends at verse ${verses!.length}`) : undefined
-      }
-      const into = heardItem.current?.chapter === chapter && service.some(i => i.id === heardItem.current!.id) ? heardItem.current.id : undefined
-      const id = showScripture({ title: `${r.title} ${tr.code}`, slides: r.slides }, false, into)
-      if (!id) return
-      heardItem.current = { id, chapter }
-      setPreviewAt({ itemId: id, index: at })
-      if (settings.listenLive) setGoLiveSoon({ id, index: at })
-      notify(settings.listenLive ? `Heard ${ref}, it’s live` : `Heard ${ref}, it’s in Preview`)
+    onVerse: (ref, unsure) => openVerse(ref, unsure),
+    onTranslation: async name => {
+      const want = name.toLowerCase().replace(/[^a-z0-9]/g, '')
+      const find = (all: Translation[]) => all.find(x => x.code.toLowerCase() === want) ?? all.find(x => want.length > 3 && x.name.toLowerCase().replace(/[^a-z0-9]/g, '').includes(want))
+      const t = find([...BUNDLED, ...(await savedTranslations())]) ?? find([...(await apiBibleTranslations()), ...(await onlineTranslations())]) // the ones on this computer answer at once
+      if (!t) return notify(`${name} isn’t in your Bibles`)
+      localStorage.setItem('sc1:translation', JSON.stringify(t.id))
+      dispatchEvent(new Event('sc1:translation')) // the Bible tab follows
+      const s = slideAt(previewAt) ?? slideAt(liveAt), on = s?.kind === 'text' && s.label ? /^(.+? \d+:\d+)/.exec(s.label)?.[1] : undefined
+      if (on) openVerse(on, false, true)
+      else notify(`Bible set to ${t.code}`)
+    },
+    view: () => {
+      const at = liveAt && mode === 'normal' && service.some(i => i.id === liveAt.itemId) ? liveAt : previewAt // what people are looking at, else what's ready
+      const item = service.find(i => i.id === at?.itemId)
+      return item && at ? { id: item.id, kind: item.kind, title: item.title, index: at.index, slides: item.slides.map(slideWords), labels: item.slides.map(s => (s.kind === 'text' && s.label) || ''), lineup: service.filter(i => i.slides.length).map(i => ({ id: i.id, title: i.title, count: i.slides.length })) } : undefined
+    },
+    onSlide: (id, index, unsure) => {
+      setSelectedId(id)
+      hear({ itemId: id, index })
+      if (!unsure && (settings.listenLive || liveAt?.itemId === id)) goLive(id, index, 'follow') // something already on the screen moves on there
     },
     here: () => {
-      const s = slideAt(previewAt) ?? slideAt(liveAt)
+      const s = (settings.listenLive && mode === 'normal' && slideAt(liveAt)) || (slideAt(previewAt) ?? slideAt(liveAt)) // "next" counts from what the church sees
       return s?.kind === 'text' && s.label ? /^(.+? \d+:\d+)/.exec(s.label)?.[1] : undefined
     },
     onAct: a => {
       if (a === 'clear') { setMode('clear'); return notify('Heard “clear”, the screen is clear') }
       const id = heardItem.current?.id
       if (id && service.some(i => i.id === id)) { goLive(id, previewAt?.itemId === id ? previewAt.index : 0); notify('Heard “show”, it’s live') }
-    },
-    onQuote: q => {
-      const id = showScripture({ kind: 'text', title: `Quote · ${q.author}`, slides: [{ kind: 'text', text: `“${q.text.replace(/^["“]|["”]$/g, '')}”`, cite: `${q.author}${q.source && !/^(unknown|n\/?a|none|-+)$/i.test(q.source.trim()) ? `, ${q.source}` : ''}` }] }, false) // the AI writes "Unknown" when it has no source
-      if (id && settings.listenLive) setGoLiveSoon(id)
-      notify(settings.listenLive ? `Heard a quote by ${q.author}, it’s live` : `Heard a quote by ${q.author}, it’s in Preview`)
+      else if (mode === 'clear') setMode('normal')
     },
   })
+  const { ask: asking } = usePlan()
+  useEffect(() => { if (asking) { setSheet(false); setSermons(false) } }, [asking]) // one panel at a time: closing it lands back on the app
+  const [tab, setTab] = useState('church') // of Settings
+  usePlanClock(listener.status === 'listening', listener.stop, notify)
   // Listening that was on before a reload comes back on by itself; only the AI button turns it off.
-  useEffect(() => { if (localStorage.getItem('sc1:listenOn')) listener.start(JSON.parse(localStorage.getItem('sc1:listenInput') ?? '""') || undefined) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (localStorage.getItem('sc1:listenOn') && canListen()) listener.start(JSON.parse(localStorage.getItem('sc1:listenInput') ?? '""') || undefined) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (listener.status !== 'off' && !hymnal.length) import('./hymns').then(m => setHymnal(m.hymns)) }, [listener.status, hymnal.length])
   const updateItem = (id: string, p: Partial<ServiceItem>) => setService(s => s.map(i => (i.id === id ? { ...i, ...p } : i)))
   // Text items are rebuilt from `source` when edited as a whole, so keep it in step.
@@ -317,6 +368,8 @@ export default function App() {
       return notify('Lyrics saved to the song')
     }
     setSlides(item, item.slides.map((s, j) => (j === i ? slide : s)))
+    // "10-minute countdown" is named after its time: a new time gets a new name, unless you named it yourself.
+    if (slide.kind === 'countdown' && item.slides.length === 1 && /^(\d+-minute|[\d:]+) countdown$|^Countdown to [\d:]+$/.test(item.title)) updateItem(item.id, { title: countdownName(slide) })
     notify(song ? 'Slide saved for this lineup' : 'Slide saved')
   }
   const applyBg = async (bg: Background | undefined) => {
@@ -347,13 +400,13 @@ export default function App() {
     const on = (e: KeyboardEvent) => {
       const a = actions.current
       if (e.key === 'Escape') return a.setEditing(null), a.setSheet(false)
-      if ((e.target as HTMLElement).closest?.('input, textarea, [contenteditable], [role="menu"]') || e.metaKey || e.ctrlKey || e.altKey) return
+      if ((e.target as HTMLElement).closest?.('input, textarea, [contenteditable], [role="menu"], [role="switch"], .sheet') || e.metaKey || e.ctrlKey || e.altKey) return
       const k = e.key.toLowerCase()
       if (['arrowright', 'arrowdown', ' ', 'pagedown'].includes(k)) a.move(1)
       else if (['arrowleft', 'arrowup', 'pageup'].includes(k)) a.move(-1)
       else if (k === 'enter') a.takePreview()
       else if (k === 'b' || k === 'c' || k === 'l') a.toggle(({ b: 'black', c: 'clear', l: 'logo' } as const)[k])
-      else if (k === 'p') a.setVideo(v => ({ ...v, playing: !v.playing }))
+      else if (k === 'p') a.setVideo(playPause)
       else return
       e.preventDefault()
     }
@@ -361,8 +414,9 @@ export default function App() {
     return () => removeEventListener('keydown', on)
   }, [])
 
+  const deck = allowed('deck')
   useEffect(() => {
-    if (!settings.midi || !('requestMIDIAccess' in navigator)) return
+    if (!settings.midi || !deck || !('requestMIDIAccess' in navigator)) return
     let access: MIDIAccess | undefined
     const map: Record<number, string> = { 60: 'next', 59: 'prev', 61: 'black', 62: 'clear', 63: 'logo' }
     const onMsg = (e: MIDIMessageEvent) => {
@@ -374,23 +428,26 @@ export default function App() {
       a.inputs.forEach(i => (i.onmidimessage = onMsg))
     }, () => notify('MIDI access was blocked'))
     return () => access?.inputs.forEach(i => (i.onmidimessage = null))
-  }, [settings.midi, runCmd, notify])
+  }, [settings.midi, deck, runCmd, notify])
 
   const editingSong = selected?.kind === 'song' ? songs.find(s => s.id === selected.songId) : undefined
 
   return (
     <div className="app" data-pane={pane} style={{ '--w-lib': `${layout.lib}px`, '--w-svc': `${layout.svc}px`, '--w-live': `${layout.live}px` } as React.CSSProperties}>
       <Preloader steps={[true, fontsReady, mediaReady]} />
-      {listener.status !== 'off' && <ListenPanel listener={listener} />}
       <header className="topbar">
-        <a className="brand" href="https://jeremiahluis4life-ctrl.github.io/smart-church/" target="_blank" rel="noopener" title="SMΛT Church website"><Mark /> SMΛT Church</a>
+        <Brand />
+        {listener.status !== 'off' && <ListenPanel listener={listener} hidden={!!settings.hideHeard} setHidden={hideHeard => setSettings(s => ({ ...s, hideHeard }))} />}
         <div className="topbar__status">
           {!online && <span className="pill" title="Everything except streaming and online backgrounds keeps working">Offline</span>}
           {obs.streaming && <OnAir since={obs.streamSince} />}
           {obs.recording && <span className="pill pill--live">● Rec</span>}
           {mode !== 'normal' && <span className="pill pill--warn">Screen: {mode}</span>}
-          <button className={`btn btn--ghost btn--sm ${listener.status === 'listening' ? 'is-listening' : ''}`} onClick={() => (listener.status === 'off' || listener.status === 'error' ? listener.start(JSON.parse(localStorage.getItem('sc1:listenInput') ?? '""') || undefined) : listener.stop())} aria-pressed={listener.status !== 'off'} aria-label={listener.status === 'off' ? 'Start AI listening' : 'Stop AI listening'}><Icon name="mic" size={14} /> AI</button>
-          <button className="btn btn--ghost btn--sm" onClick={() => setSheet(true)}><Icon name="settings" size={14} /> Settings</button>
+          <button className={`btn btn--ghost btn--sm ${listener.status === 'listening' ? 'is-listening' : ''}`} onClick={() => { if (listener.status !== 'off' && listener.status !== 'error') return listener.stop(); if (!ask('ai')) return; if (settings.listenWrite) notify('AI is only writing the sermon. You control the Bible'); listener.start(JSON.parse(localStorage.getItem('sc1:listenInput') ?? '""') || undefined) }} aria-pressed={listener.status !== 'off'} aria-label={listener.status === 'off' ? 'Start AI listening' : 'Stop AI listening'}><Icon name="speak" size={20} /> AI</button>
+          <RecordButton notify={notify} hidden={listener.status === 'off'} />
+          <button className="btn btn--ghost btn--sm topbar__sermons" onClick={() => setSermons(true)} aria-label="Sermons"><Icon name="file" size={14} /> <span>Sermons</span></button>
+          <button className="btn btn--ghost btn--sm topbar__settings" onClick={() => setSheet(true)}><Icon name="settings" size={14} /> Settings</button>
+          <Profile church={settings.churchName} onPlan={() => { setTab('plan'); setSheet(true) }} />
         </div>
         <ProgressBar />
       </header>
@@ -484,7 +541,7 @@ export default function App() {
           <Empty title={selected.title} body="Audio plays under your slides, not on the screen. It's ready in the Live panel: press Play there to start it." />
         ) : (
           <>
-            <SlideGrid item={selected} theme={themeOf(selected)} liveIndex={liveAt?.itemId === selected.id ? liveAt.index : -1} previewIndex={previewAt?.itemId === selected.id ? previewAt.index : -1} onClick={i => clickSlide(selected.id, i)} onZoom={(i, edit) => setZoom({ itemId: selected.id, index: i, edit })}
+            <SlideGrid item={selected} theme={themeOf(selected)} startedAt={startedAt} liveIndex={liveAt?.itemId === selected.id ? liveAt.index : -1} previewIndex={previewAt?.itemId === selected.id ? previewAt.index : -1} onClick={i => clickSlide(selected.id, i)} onZoom={(i, edit) => setZoom({ itemId: selected.id, index: i, edit })}
               onAdd={() => { setSlides(selected, [...selected.slides, { kind: 'text', text: '' }]); setZoom({ itemId: selected.id, index: selected.slides.length, edit: true }) }}
               onRemove={i => {
                 const before = selected.slides
@@ -495,11 +552,11 @@ export default function App() {
         )}
       </Panel>
 
-      <Panel className="p-live" title="Live" aside={<OutputButtons notify={notify} look={projectorLook} setLook={setProjectorLook} stageTitle={stageSlide?.title} pickTitle={selected && selected.slides.length && selected.kind !== 'audio' && selected.kind !== 'header' ? selected.title : undefined}
+      <Panel className="p-live" title="Live" aside={<OutputButtons screens={screens.list} findScreens={screens.find} noProjector={() => screens.setProblem(NO_PROJECTOR)} notify={notify} look={projectorLook} setLook={setProjectorLook} stageTitle={stageSlide?.title} pickTitle={selected && selected.slides.length && selected.kind !== 'audio' && selected.kind !== 'header' ? selected.title : undefined}
         onStageFollow={() => setStageAt(null)}
         onStagePick={() => { if (!selected) return; setStageAt({ itemId: selected.id, index: previewAt?.itemId === selected.id ? previewAt.index : 0, startedAt: Date.now() }); notify(`Stage display shows “${selected.title}” only`) }} />} resize={<Resizer side="left" label="Resize live panel" min={330} max={600} value={layout.live} onChange={live => setLayout(l => ({ ...l, live }))} onReset={() => setLayout(l => ({ ...l, live: LAYOUT.live }))} />}>
         <div className="monitor">
-          <Screen slide={liveSlide?.kind === 'audio' ? null : liveSlide} theme={liveTheme} bg={liveBg} startedAt={startedAt} transition={settings.transition} videoControls={settings.videoControls} {...onScreen} />
+          <div className="proj"><Screen slide={liveSlide?.kind === 'audio' ? null : liveSlide} theme={liveTheme} bg={liveBg} startedAt={startedAt} transition={settings.transition} videoControls={settings.videoControls} {...onScreen} /></div>
           {liveSlide && <span className="monitor__badge">Live</span>}
           {liveStale && liveAt && <button className="monitor__update" onClick={() => goLive(liveAt.itemId, Math.min(liveAt.index, (liveItem?.slides.length ?? 1) - 1))} title="The live item was changed. Send the changes to the screen.">Update live</button>}
           {liveAt && liveSlide && <button className="expand-btn" aria-label="Expand live slide" onClick={() => setZoom(liveAt)}><Icon name="expand" size={14} /></button>}
@@ -521,8 +578,8 @@ export default function App() {
         {autoNext && liveSlide?.kind === 'countdown' && <AutoNext slide={liveSlide} startedAt={startedAt} next={queuedItem ? (queuedItem.id === liveItem?.id ? 'the slide in Preview' : `“${queuedItem.title}”`) : nextItem?.id === liveItem?.id ? 'the next slide' : `“${nextItem?.title}”`} onStay={() => setStayAt(startedAt)} />}
         {((liveSlide?.kind === 'media' && liveSlide.type.startsWith('video')) || (liveSlide?.kind === 'web' && /youtu\.?be/.test(liveSlide.url))) && (
           <div className="vidbar">
-            <button className="btn btn--ghost btn--sm" onClick={() => setVideo(v => ({ ...v, playing: !v.playing }))}>{video.playing ? 'Pause' : 'Play'}</button>
-            <button className="btn btn--ghost btn--sm" onClick={() => setVideo(v => ({ ...v, token: v.token + 1, playing: true }))}>Restart</button>
+            <button className="btn btn--ghost btn--sm" onClick={() => setVideo(playPause)}>{video.playing ? 'Pause' : 'Play'}</button>
+            <button className="btn btn--ghost btn--sm" onClick={() => setVideo(v => ({ ...v, token: v.token + 1, playing: true, from: Date.now() }))}>Restart</button>
             <button className="btn btn--ghost btn--sm" onClick={() => setVideo(v => ({ ...v, muted: !v.muted }))}>{video.muted ? 'Unmute' : 'Mute'}</button>
           </div>
         )}
@@ -540,7 +597,7 @@ export default function App() {
           <div className="next">
             <span className="label">Preview</span>
             <div className="next__thumb">
-              {slideAt(previewAt) ? <Screen slide={slideAt(previewAt)} theme={themeOf(service.find(i => i.id === previewAt?.itemId))} bg={service.find(i => i.id === previewAt?.itemId)?.bg} small /> : <span className="muted">Click a slide</span>}
+              {slideAt(previewAt) ? <Screen slide={slideAt(previewAt)} theme={themeOf(service.find(i => i.id === previewAt?.itemId))} bg={service.find(i => i.id === previewAt?.itemId)?.bg} startedAt={previewAt ? liveSince(previewAt.itemId, previewAt.index) : undefined} bgSince={previewAt && liveSince(previewAt.itemId, previewAt.index) ? sent?.bgSince : undefined} small /> : <span className="muted">Click a slide</span>}
               {previewAt && slideAt(previewAt) && <button className="expand-btn" aria-label="Expand preview" onClick={() => setZoom(previewAt)}><Icon name="expand" size={14} /></button>}
             </div>
             <button className="btn btn--live btn--sm next__go" disabled={!previewAt} onClick={takePreview}><Icon name="play" size={12} /> Go live <kbd>Enter</kbd></button>
@@ -577,8 +634,10 @@ export default function App() {
       </nav>
 
       <Sheet open={sheet} title="Settings" onClose={() => setSheet(false)}>
-        <SettingsPanel settings={settings} setSettings={setSettings} themes={themes} usage={usage} setUsage={setUsage} setMediaList={setMediaList} notify={notify} />
+        <SettingsPanel settings={settings} setSettings={setSettings} themes={themes} usage={usage} setUsage={setUsage} setMediaList={setMediaList} notify={notify} listener={listener} open={sheet} tab={tab} setTab={setTab} />
       </Sheet>
+
+      <Sheet open={sermons} title="Sermons" onClose={() => setSermons(false)}>{sermons && <Sermons verses={!settings.listenWrite} setVerses={on => setSettings(s => ({ ...s, listenWrite: !on }))} listening={listener.status !== 'off'} notify={notify} />}</Sheet>
 
       <div className="print-only">
         <h1>{schedule.name}</h1>
@@ -604,7 +663,9 @@ export default function App() {
           </div>
         </div>
       )}
+      <Plans notify={notify} church={settings.churchName} />
       {toastView}
+      {screens.problem && <div className="alert-top" key={screens.problem}><Alert icon="monitor" text={screens.problem} onClose={() => screens.setProblem('')} /></div>}
     </div>
   )
 }
@@ -812,7 +873,10 @@ function StyleMenu({ themes, value, kind, isDefault, onMakeDefault, usage, onCha
 
 // ---------------- Slides ----------------
 
-function SlideGrid({ item, theme, liveIndex, previewIndex, onClick, onZoom, onRemove, onAdd }: { item: ServiceItem; theme: Theme; liveIndex: number; previewIndex: number; onClick: (i: number) => void; onZoom: (i: number, edit?: boolean) => void; onRemove: (i: number) => void; onAdd: () => void }) {
+/** Pausing remembers how far in it was; playing carries on from there. */
+const playPause = (v: Live['video']): Live['video'] => (v.playing ? { ...v, playing: false, at: Date.now() - (v.from ?? Date.now()) } : { ...v, playing: true, from: Date.now() - (v.at ?? 0) })
+
+function SlideGrid({ item, theme, startedAt, liveIndex, previewIndex, onClick, onZoom, onRemove, onAdd }: { item: ServiceItem; theme: Theme; startedAt: number; liveIndex: number; previewIndex: number; onClick: (i: number) => void; onZoom: (i: number, edit?: boolean) => void; onRemove: (i: number) => void; onAdd: () => void }) {
   const grid = useRef<HTMLDivElement>(null)
   // Keep the highlighted slide in view, so a voice "verse 7" in a long chapter shows where it went.
   useEffect(() => { grid.current?.querySelector('.is-preview, .is-live')?.scrollIntoView({ block: 'nearest', behavior: document.documentElement.dataset.motion === 'reduced' ? 'auto' : 'smooth' }) }, [previewIndex, liveIndex, item.id])
@@ -824,7 +888,7 @@ function SlideGrid({ item, theme, liveIndex, previewIndex, onClick, onZoom, onRe
         return (
           <div key={i} className={`thumb tone--${s.kind === 'text' ? sectionTone(s.label) : 'none'} ${i === liveIndex ? 'is-live' : ''} ${i === previewIndex ? 'is-preview' : ''}`}>
             <button className="thumb__hit" onClick={() => onClick(i)} onDoubleClick={() => onZoom(i)} aria-label={`Slide ${i + 1}${label ? `, ${label}` : ''}`}>
-              {s.kind === 'audio' ? <div className="screen screen--small audio-thumb">♪ {s.name}</div> : <Screen slide={s} theme={theme} bg={item.bg} small />}
+              {s.kind === 'audio' ? <div className="screen screen--small audio-thumb">♪ {s.name}</div> : <Screen slide={s} theme={theme} bg={item.bg} startedAt={i === liveIndex ? startedAt : undefined} small />}
             </button>
             <span className="thumb__tools">
               {(s.kind === 'text' || s.kind === 'title' || s.kind === 'countdown' || s.kind === 'clock' || (s.kind === 'media' && /^(image|video)/.test(s.type))) && <button aria-label={`Edit slide ${i + 1}`} title="Edit this slide" onClick={() => onZoom(i, true)}><Icon name="pencil" size={14} /></button>}
@@ -844,8 +908,12 @@ function SlideGrid({ item, theme, liveIndex, previewIndex, onClick, onZoom, onRe
 
 // ---------------- Live side ----------------
 
-function OutputButtons({ notify, look, setLook, stageTitle, pickTitle, onStagePick, onStageFollow }: {
+function OutputButtons({ notify, screens, findScreens, noProjector, look, setLook, stageTitle, pickTitle, onStagePick, onStageFollow }: {
   notify: ReturnType<typeof useToast>[0]
+  screens: ScreenInfo[] | null
+  findScreens: () => void
+  /** the projector was asked for, but there is only one screen */
+  noProjector: () => void
   look: 'slides' | 'stage'
   setLook: (l: 'slides' | 'stage') => void
   /** What the stage display shows on its own, if anything. */
@@ -855,19 +923,25 @@ function OutputButtons({ notify, look, setLook, stageTitle, pickTitle, onStagePi
   onStagePick: () => void
   onStageFollow: () => void
 }) {
+  // An output window asks to fill its screen; the click that opened it is passed on, which is what lets it.
+  useEffect(() => {
+    const f = (e: MessageEvent) => { if (e.origin === location.origin && e.data === 'sc-ready') try { (e.source as Window).postMessage('sc-full', { targetOrigin: location.origin, delegate: 'fullscreen' } as WindowPostMessageOptions) } catch { notify('Click the output window once to fill its screen') } } // the click is too old to pass on when the window was slow to load, or was reloaded
+    addEventListener('message', f)
+    return () => removeEventListener('message', f)
+  }, [])
   const open = async (view: string) => {
+    if (view === 'output' && screens?.length === 1) noProjector()
     let features = 'popup,width=1280,height=720'
-    // Put the projector on the second display when the browser can tell us where it is (Chrome/Edge).
-    if (view === 'output' && 'getScreenDetails' in window) {
+    // Put the projector on the second display, and the stage on a third if there is one, when the browser can tell us where it is (Chrome/Edge).
+    if (view !== 'lower' && 'getScreenDetails' in window) {
       try {
         const d = await (window as unknown as { getScreenDetails: () => Promise<{ screens: { isPrimary: boolean; availLeft: number; availTop: number; availWidth: number; availHeight: number }[] }> }).getScreenDetails()
-        const s = d.screens.find(x => !x.isPrimary)
+        const s = d.screens.filter(x => !x.isPrimary)[view === 'output' ? 0 : 1]
         if (s) features = `popup,left=${s.availLeft},top=${s.availTop},width=${s.availWidth},height=${s.availHeight}`
       } catch { /* permission declined: open normally */ }
     }
     if (!window.open(`${location.pathname}?view=${view}`, `sc-${view}`, features)) notify('Allow pop-ups for SMΛT Church to open output windows')
   }
-  const [screens, findScreens] = useScreens()
   // One window per extra screen, named after it, so each screen can show something different.
   const openOn = (i: number, view: string) => {
     const s = screens![i]
@@ -879,42 +953,20 @@ function OutputButtons({ notify, look, setLook, stageTitle, pickTitle, onStagePi
     <Dropdown align="right" label="Outputs" items={[
       ...(screens
         ? [{ label: <span className="muted">{screens.length === 1 ? 'Only this screen is connected' : `${screens.length} screens connected`}</span>, onSelect: findScreens },
-          ...extra.flatMap(({ s, i }) => VIEWS.map(([view, name]) => ({ label: <><span className="muted">{s.label} ·</span> {name}</>, onSelect: () => openOn(i, view) }))),
+          ...extra.flatMap(({ s, i }) => VIEWS.map(([view, name]) => ({ label: <><span className="muted">{s.label} ·</span> {name}{view !== 'output' && <Tag f={view as 'stage'} />}</>, onSelect: () => { if (view === 'output' || ask(view as 'stage')) openOn(i, view) } }))),
           'divider' as const]
         : 'getScreenDetails' in window ? [{ label: <><Icon name="monitor" size={14} /> Find connected screens</>, onSelect: findScreens }, 'divider' as const] : []),
       { label: 'Projector (main)', onSelect: () => open('output') },
       { label: <><span className="muted">Main screen:</span> slides only</>, active: look === 'slides', onSelect: () => setLook('slides') },
-      { label: <><span className="muted">Main screen:</span> slides + next + clock</>, active: look === 'stage', onSelect: () => setLook('stage') },
-      { label: 'Stage display', onSelect: () => open('stage') },
-      { label: 'Lower third (alternate)', onSelect: () => open('lower') },
+      { label: <><span className="muted">Main screen:</span> slides + next + clock <Tag f="stage" /></>, active: look === 'stage', onSelect: () => { if (ask('stage')) setLook('stage') } },
+      { label: <>Stage display <Tag f="stage" /></>, onSelect: () => { if (ask('stage')) open('stage') } },
+      { label: <>Lower third (alternate) <Tag f="lower" /></>, onSelect: () => { if (ask('lower')) open('lower') } },
       'divider' as const,
       { label: <><span className="muted">Stage display:</span> same as main screen</>, active: !stageTitle, onSelect: onStageFollow },
       ...(pickTitle ? [{ label: <><span className="muted">Stage display:</span> only “{pickTitle}”</>, active: stageTitle === pickTitle, onSelect: onStagePick }] : []),
       ...(stageTitle && stageTitle !== pickTitle ? [{ label: <><span className="muted">Stage display:</span> only “{stageTitle}”</>, active: true, onSelect: () => {} }] : []),
     ]} />
   )
-}
-
-type ScreenInfo = { label: string; isPrimary: boolean; left: number; top: number; width: number; height: number }
-type ScreenDetails = EventTarget & { screens: (ScreenInfo & { availLeft: number })[] }
-
-/** The displays this computer has (Chrome, Edge and the desktop app), kept current as projectors are plugged in or out. */
-function useScreens(): [ScreenInfo[] | null, () => void] {
-  const [list, setList] = useState<ScreenInfo[] | null>(null)
-  const find = useCallback(async () => {
-    try {
-      const d: ScreenDetails = await (window as unknown as { getScreenDetails: () => Promise<ScreenDetails> }).getScreenDetails()
-      const read = () => setList(d.screens.map((x, i) => ({ label: x.label || `Screen ${i + 1}`, isPrimary: x.isPrimary, left: x.left, top: x.top, width: x.width, height: x.height })))
-      read()
-      d.addEventListener('screenschange', read)
-    } catch { setList(null) } // permission declined
-  }, [])
-  // Ask straight away only if the browser won't need to show a permission prompt for it.
-  useEffect(() => {
-    if (!('getScreenDetails' in window)) return
-    navigator.permissions?.query({ name: 'window-management' as PermissionName }).then(p => { if (p.state === 'granted') find() }, () => {})
-  }, [find])
-  return [list, find]
 }
 
 function AudioPlayer({ slide, onStop }: { slide: Slide | null; onStop: () => void }) {
@@ -946,6 +998,7 @@ function Messages({ alert, setAlert, alertStyle, setAlertStyle, alertPlace, setA
   alertSize: NonNullable<Live['alertSize']>; setAlertSize: (s: NonNullable<Live['alertSize']>) => void
   stageMsg: string; setStageMsg: (s: string) => void
 }) {
+  const tabs = useBubble<HTMLDivElement>()
   const [to, setTo] = useState<'screen' | 'stage'>('screen')
   const [text, setText] = useState('')
   const [editing, setEditing] = useState(false)
@@ -960,19 +1013,20 @@ function Messages({ alert, setAlert, alertStyle, setAlertStyle, alertPlace, setA
     <section className="msg" aria-label="Messages">
       <header className="msg__head">
         <h3><Icon name="message" size={14} /> Message</h3>
-        <div className="msg__tabs" role="tablist" aria-label="Send to">
+        <div ref={tabs} className="msg__tabs has-pill" role="tablist" aria-label="Send to">
           {(['screen', 'stage'] as const).map(x => (
             <button key={x} role="tab" aria-selected={to === x} className={to === x ? 'is-on' : ''} onClick={() => { setTo(x); setEditing(false); setText('') }}>
               {x === 'screen' ? 'Everyone' : 'Stage only'}{(x === 'screen' ? alert : stageMsg) && <span className="dot-live" aria-label="showing" />}
             </button>
           ))}
+          <i className="bubble" aria-hidden="true" />
         </div>
       </header>
 
       {showing && !editing ? (
         <div className="msg__live">
           <span className="msg__live-tag">On {to === 'screen' ? 'screen' : 'stage'}</span>
-          <p>{showing}</p>
+          <p title={showing}>{showing}</p>
           <button className="btn btn--ghost btn--sm" onClick={edit}>Edit</button>
           <button className="btn btn--ghost btn--sm" onClick={() => send('')}>Hide</button>
         </div>
@@ -1010,7 +1064,7 @@ function Messages({ alert, setAlert, alertStyle, setAlertStyle, alertPlace, setA
 
 /** Says what's about to happen when a countdown ends, with a way to stop it. */
 function AutoNext({ slide, startedAt, next, onStay }: { slide: Extract<Slide, { kind: 'countdown' }>; startedAt: number; next: string; onStay: () => void }) {
-  const now = useNow()
+  const now = useNow(true, 250)
   const left = countdownLeft(slide, startedAt, now)
   return (
     <div className={`autonext ${left <= 10_000 ? 'is-soon' : ''}`} role="status">
@@ -1033,15 +1087,15 @@ function Stream({ obs, notify }: { obs: ReturnType<typeof useObs>; notify: (m: s
   return (
     <div className="stream">
       <div className="stream__head">
-        <h3>Stream</h3>
+        <h3>Stream <Tag f="obs" /></h3>
         <span className={`status status--${obs.status}`}>{{ off: 'Not connected', connecting: 'Connecting…', on: 'OBS connected', error: 'Can’t reach OBS' }[obs.status]}</span>
       </div>
       {obs.status !== 'on' ? (
-        <form className="stream__connect" onSubmit={async e => { e.preventDefault(); if (await obs.connect(url, password)) notify('Connected to OBS') }}>
+        <form className="stream__connect" onSubmit={async e => { e.preventDefault(); if (ask('obs') && await obs.connect(url, password)) notify('Connected to OBS') }}>
           <input className="field" value={url} onChange={e => setUrl(e.target.value)} aria-label="OBS address" />
           <input className="field" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Password" aria-label="OBS password" autoComplete="off" />
           <button className="btn btn--ghost" disabled={obs.status === 'connecting'}>Connect</button>
-          {obs.status === 'error' && <p className="hint">{obs.error}. In OBS, open Tools › WebSocket Server Settings and turn it on.</p>}
+          {obs.status === 'error' && <Alert icon="send" text={`${obs.error}\nIn OBS, open Tools › WebSocket Server Settings and turn it on.`} />}
         </form>
       ) : (
         <>
@@ -1083,6 +1137,9 @@ function ServiceRow({ s, preset, tag, onRename, onRemove }: { s: Schedule; prese
     </span>
   )
 }
+
+/** What can be read on a slide: its text, or the words printed on an imported page. */
+const slideWords = (s: Slide) => (s.kind === 'media' ? s.words ?? s.text ?? '' : s.kind === 'text' || s.kind === 'title' ? s.text : '')
 
 /** Which slide of a scripture item holds this verse ("Ephesians 2:7" in a chapter of single or grouped verses), or -1. */
 function verseSlide(item: ServiceItem, book: string, ch: number, v: number) {

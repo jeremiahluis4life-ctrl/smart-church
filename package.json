@@ -1,7 +1,7 @@
 {
   "name": "smart-church",
   "private": true,
-  "version": "1.0.25",
+  "version": "1.0.26",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,6 +9,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "start": "vite build && node server.mjs",
+    "site": "rolldown site/page.ts --file site/assets/page.js --minify",
     "test": "node selftest.mjs",
     "desktop": "electron .",
     "dist:win": "npm run build && electron-builder --win"
@@ -52,6 +53,22 @@
       "target": "nsis",
       "icon": "build/icon.png",
       "artifactName": "SMAT-Church-Setup.${ext}"
+    },
+    "mac": {
+      "target": {
+        "target": "dmg",
+        "arch": "universal"
+      },
+      "icon": "build/icon.png",
+      "category": "public.app-category.productivity",
+      "artifactName": "SMAT-Church-Mac.${ext}",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "SMAT Church listens to the preacher to find Bible verses.",
+        "NSCameraUsageDescription": "SMAT Church shows your camera on the screen.",
+        "NSLocalNetworkUsageDescription": "SMAT Church connects to your phone remote and OBS."
+      }
     },
     "nsis": {
       "oneClick": false,
