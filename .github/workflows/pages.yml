@@ -27,6 +27,7 @@ jobs:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1' # the desktop build runs in release.yml
       - run: npm test
       - run: npx vite build
+      - run: node site/books.mjs
       # the landing page at the root, the browser version of the app under /app/
       - run: mkdir _site && cp -r site/index.html site/favicon.svg site/share.jpg site/img site/assets _site/ && cp -r dist _site/app
       - uses: actions/upload-pages-artifact@v3

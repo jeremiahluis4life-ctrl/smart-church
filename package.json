@@ -9,7 +9,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "start": "vite build && node server.mjs",
-    "site": "rolldown site/page.ts --file site/assets/page.js --minify",
+    "site": "node site/books.mjs && rolldown site/page.ts --file site/assets/page.js --minify",
     "test": "node selftest.mjs",
     "desktop": "electron .",
     "dist:win": "npm run build && electron-builder --win"

@@ -53,16 +53,31 @@ function show(s: Show) {
   said.classList.toggle('is-verse', !!s.label)
 }
 const showVerse = () => verse && show({ text: verse.chapter[verse.n - 1], label: `${verse.name}:${verse.n} KJV` })
-let ready: BibleData | undefined // once it's here a verse is found at once, with no waiting between
-const load = () => (bible ??= fetch('app/bibles/KJV.json').then(r => { if (!r.ok) throw Error(String(r.status)); return r.json() }).then(b => (ready = b)).catch(e => { bible = undefined; throw e }))
+type Ref = NonNullable<ReturnType<typeof parseRef>>
+let ready: BibleData | undefined // all of it, for finding a verse by its words
+const get = (url: string): Promise<BibleData> => fetch(url).then(r => { if (!r.ok) throw Error(String(r.status)); return r.json() })
+const load = () => (bible ??= get('app/bibles/KJV.json').then(b => (ready = b)).catch(e => { bible = undefined; throw e }))
+// A reference needs only its own book, which is about 30 times smaller
+const have = new Map<string, BibleData>(), coming = new Map<string, Promise<BibleData>>()
+const book = (id: string) => {
+  if (!coming.has(id)) coming.set(id, get(`assets/kjv/${id}.json`).then(b => { have.set(id, b); return b }).catch(e => { coming.delete(id); throw e }))
+  return coming.get(id)!
+}
+const LOST = 'The Bible didn’t load. Check your internet and try again'
 const tell = (s = '') => { note.textContent = s; room.classList.toggle('is-told', !!s) }
 /** Puts a reference on the screen, or says why it can't. */
-function open(b: BibleData, ref: NonNullable<ReturnType<typeof parseRef>>) {
+function open(b: BibleData, ref: Ref) {
   const chapter = b.books.find(x => x.id === ref.book.id)?.chapters[ref.chapter - 1], hit = chapter && passage(ref, chapter, 'KJV')
   if (!chapter || !hit) return void tell(`${ref.book.name} has no ${ref.chapter}${ref.from ? `:${ref.from}` : ''}`)
   verse = { chapter, name: `${ref.book.name} ${ref.chapter}`, n: ref.from ?? 1 }
   showVerse()
   return true
+}
+/** The same for the voice: at once if the book is here, or as soon as it is. */
+function put(ref: Ref) {
+  const mine = ++turn, b = ready ?? have.get(ref.book.id)
+  if (b) return void open(b, ref)
+  book(ref.book.id).then(b => { if (mine === turn) open(b, ref) }, () => { if (mine === turn) tell(LOST) })
 }
 const took = $<HTMLOutputElement>('.desk output')
 function find(q: string) {
@@ -77,12 +92,13 @@ function find(q: string) {
       took.value = ms < 1 ? 'found in under 1 ms' : `found in ${Math.round(ms)} ms`
     }
   }
-  if (ready) return go(ready)
+  const here = ready ?? (ref && have.get(ref.book.id))
+  if (here) return go(here)
   tell('Opening the Bible…')
-  load().then(b => { if (mine === turn) { tell(); go(b) } }, () => { if (mine === turn) tell('The Bible didn’t load. Check your internet and try again') })
+  ;(ref ? book(ref.book.id) : load()).then(b => { if (mine === turn) { tell(); go(b) } }, () => { if (mine === turn) tell(LOST) })
 }
-const early = () => void load().catch(() => {})
-if (!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData) addEventListener('load', () => setTimeout(early, 1500))
+const early = () => ['JHN', 'PSA', 'ROM'].forEach(id => void book(id).catch(() => {})) // the examples beside the box
+if (!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData) addEventListener('load', () => setTimeout(early, 400))
 input.addEventListener('focus', early, { once: true })
 let typing = 0
 input.addEventListener('input', () => { clearTimeout(typing); find(input.value) })
@@ -122,11 +138,10 @@ const soon = (said: string) => { if (!/\b(?:verses?|chapter)$/i.test(said.trim()
 function hearing(said: string, last: boolean) {
   clearTimeout(settle)
   tell(`“${said.trim().slice(-90)}”`)
-  if (!ready) return
   const refs = findRefs(said), r = refs.at(-1)
   const ref = typeof r === 'string' ? parseRef(r) : undefined
   if (ref && !ref.from && !last) return soon(said)
-  if (ref) { if (did !== r) { did = r!; open(ready, ref) } return }
+  if (ref) { if (did !== r) { did = r!; put(ref) } return }
   const move = findMove(said)
   if (move) {
     if (did) return
@@ -134,12 +149,12 @@ function hearing(said: string, last: boolean) {
     did = 'move'
     if ('step' in move) step(move.step)
     else if ('act' in move) { if (move.act === 'clear') { verse = undefined; at = 0; show(START[0]) } }
-    else if (verse) { const m = parseRef(verse.name)!; open(ready, 'verse' in move ? { ...m, from: move.verse } : { ...m, chapter: 'chapter' in move ? move.chapter : Math.max(1, m.chapter + move.chapterStep) }) }
+    else if (verse) { const m = parseRef(verse.name)!; put('verse' in move ? { ...m, from: move.verse } : { ...m, chapter: 'chapter' in move ? move.chapter : Math.max(1, m.chapter + move.chapterStep) }) }
     return
   }
-  if (did || said.trim().split(/\s+/).length < 5) return
+  if (!ready || did || said.trim().split(/\s+/).length < 5) return
   const q = quoted(said, ready) ?? (last ? findLoose(said, ready) : null), found = q && parseRef(q.replace(/^\S+(?= \d+:)/, id => ready!.books.find(k => k.id === id)?.name ?? id))
-  if (found) { did = q!; open(ready, found) }
+  if (found) { did = q!; put(found) }
 }
 function deaf(why = '') {
   ears?.stop()
@@ -163,7 +178,7 @@ function listen() {
   most = window.setTimeout(() => deaf('Stopped after 3 minutes. Press to go on'), 180_000)
   mic.ariaPressed = 'true'; $('span', mic).textContent = 'Stop'; room.classList.add('is-hearing', 'is-opening')
   tell('Opening the microphone…')
-  load().then(b => prepareBible(b, false), () => ears && deaf('The Bible didn’t load. Check your internet and try again'))
+  load().then(b => prepareBible(b, false), () => ears && deaf(LOST))
 }
 mic.addEventListener('click', () => (ears ? deaf() : listen()))
 document.addEventListener('visibilitychange', () => { if (document.hidden && ears) deaf() })

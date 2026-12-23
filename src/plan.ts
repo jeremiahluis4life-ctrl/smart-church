@@ -4,8 +4,11 @@ import { useSyncExternalStore } from 'react'
 
 /** The switch. While it's off nothing is locked, counted or shown. Turn it on only with final prices, sign-in and payments in place. */
 export const ACTIVE = false
-/** How it will look, with buttons that only pretend to pay: in a browser on the maker's own computer. Never on the website, nor in the installed app (also localhost). */
-export const PREVIEW = !ACTIVE && typeof location !== 'undefined' && ['localhost', '127.0.0.1'].includes(location.hostname) && !navigator.userAgent.includes('Electron')
+const host = typeof location === 'undefined' ? '' : location.hostname
+/** On the website the plans can be seen too, but without the prices, which aren't final. */
+export const PUBLIC = !ACTIVE && host.endsWith('.github.io')
+/** How it will look, with buttons that only pretend to pay: in a browser, never in the installed app (also localhost). */
+export const PREVIEW = PUBLIC || (!ACTIVE && ['localhost', '127.0.0.1'].includes(host) && !navigator.userAgent.includes('Electron'))
 export const ON = ACTIVE || PREVIEW
 /** For now everyone can use everything: the plans, tags and prices still show in the preview, but nothing is locked or counted. Goes when ACTIVE is turned on. */
 const OPEN = !ACTIVE
@@ -84,7 +87,7 @@ export const time = (min: number) => { const m = Math.round(min), h = Math.floor
 export type Ask = Feature | 'plans' | 'hours' | 'cleanups' | { needs: number; left: number } | { account: 'in' | 'up' | 'forgot'; then?: Ask }
 const KEY = 'smat-plan', subs = new Set<() => void>()
 const fresh = (plan: Plan = 'guest'): Use => ({ plan, since: Date.now(), from: Date.now(), ai: 0, extra: 0, cleaned: [] })
-const read = (): Use => { try { return { ...fresh(PREVIEW ? 'pro' : 'guest'), ...JSON.parse(localStorage.getItem(KEY) ?? '{}') } } catch { return fresh() } }
+const read = (): Use => { try { return { ...fresh(PREVIEW && !PUBLIC ? 'pro' : 'guest'), ...JSON.parse(localStorage.getItem(KEY) ?? '{}') } } catch { return fresh() } }
 let state: { use: Use; ask?: Ask } = { use: ON ? upToDate(read(), Date.now()) : fresh() }
 const put = (p: Partial<typeof state>) => {
   state = { ...state, ...p }

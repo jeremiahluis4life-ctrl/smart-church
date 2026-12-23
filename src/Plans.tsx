@@ -1,7 +1,7 @@
 // What people see of the plans: the plan tab in Settings, the comparison, the upgrade message, the usage bars and the small tags.
 import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Icon, type IconName } from './icons'
-import { type Ask, ask, buyHours, change, choose, EXTRA, type Feature, FEATURES, fits, listened, minutesLeft, month, naira, ON, open, type Plan, PLANS, PREVIEW, signIn, signOut, tagged, size, startTrial, time, TRIAL_DAYS, usePlan } from './plan'
+import { type Ask, ask, buyHours, change, choose, EXTRA, type Feature, FEATURES, fits, listened, minutesLeft, month, naira, ON, open, type Plan, PLANS, PREVIEW, PUBLIC, signIn, signOut, tagged, size, startTrial, time, TRIAL_DAYS, usePlan } from './plan'
 import { Background } from './motion'
 import { media } from './store'
 import { Dropdown, Liquid, Seg } from './ui'
@@ -86,7 +86,7 @@ export function PlanTab({ church }: { church: string }) {
   const ends = (u.trial ?? 0) + TRIAL_DAYS * 864e5
   return (
     <div className="plan">
-      {PREVIEW && (
+      {PREVIEW && !PUBLIC && (
         <div className="plan__try">
           <p>Preview. Only you see this, on this computer, and nothing is charged.</p>
           <Seg label="See it as" full value={u.plan} onChange={plan => change({ plan, since: Date.now(), from: Date.now(), trial: plan === 'trial' ? Date.now() : undefined, ai: 0, extra: 0, cleaned: [] })} options={(Object.keys(PLANS) as Plan[]).map(value => ({ value, label: PLANS[value].name }))} />
@@ -96,7 +96,7 @@ export function PlanTab({ church }: { church: string }) {
       <section className={`plan-card plan-card--${u.plan}`} aria-label="Your plan">
         <span className="plan-card__church">{u.church ?? church}</span>
         <h3>{p.name}</h3>
-        <p>{paid ? `${naira(p.price)} a month, renews ${date(next)}` : u.plan === 'trial' ? `Everything is open until the end of ${date(ends - 864e5)}` : u.plan === 'free' ? 'Everything for a Sunday service, with no time limit' : `Create one for ${size(PLANS.free.room)} of storage and a free trial of everything`}</p>
+        <p>{paid ? (PUBLIC ? 'Price coming soon' : `${naira(p.price)} a month, renews ${date(next)}`) : u.plan === 'trial' ? `Everything is open until the end of ${date(ends - 864e5)}` : u.plan === 'free' ? 'Everything for a Sunday service, with no time limit' : `Create one for ${size(PLANS.free.room)} of storage and a free trial of everything`}</p>
         <div className="plan-card__acts">
           {u.plan === 'guest' && <><button className="btn btn--solid" onClick={() => open({ account: 'up' })}>Create account</button><button className="btn btn--clear" onClick={() => open({ account: 'in' })}>Sign in</button></>}
           {u.plan === 'free' && !u.trial && <button className="btn btn--solid" onClick={startTrial}>Start free trial</button>}
@@ -159,8 +159,8 @@ function Compare({ notify, close }: { notify: (m: string) => void; close: () => 
             return (
               <th key={c} scope="col" className={`is-${c}`}>
                 <span className="plans__name">{p.name}</span>
-                <span className="plans__price" key={yearly}>{p.price ? naira(p.price * (yearly === 'year' ? 12 : 1)) : '₦0'}</span>
-                <span className="plans__per">{p.price ? (yearly === 'year' ? 'a year' : 'a month') : FOR.free}</span>
+                <span className="plans__price" key={yearly}>{!p.price ? '₦0' : PUBLIC ? 'Coming soon' : naira(p.price * (yearly === 'year' ? 12 : 1))}</span>
+                <span className="plans__per">{!p.price ? FOR.free : PUBLIC ? FOR[c] : yearly === 'year' ? 'a year' : 'a month'}</span>
                 {u.plan === c ? <span className="plans__yours"><Icon name="check" size={16} /> Your plan</span>
                   : c === 'free' && u.plan === 'guest' ? <button className="btn btn--ghost" onClick={() => open({ account: 'up' })}>Create account</button>
                   : <button className={`btn ${c === 'premium' ? 'btn--solid' : 'btn--ghost'}`} onClick={() => take(c)}>{c === 'free' ? 'Go to Free' : `Get ${p.name}`}</button>}
@@ -235,7 +235,7 @@ function Upgrade({ what, notify, close }: { what: Exclude<Ask, 'plans' | { accou
       <div className="entry__side" key={title}>
         <h2>{title}</h2>
         <p>{text}</p>
-        {better && has && <h3 className="entry__price">{has.name} <span><b>{naira(has.price)}</b> a month</span></h3>}
+        {!PUBLIC && better && has && <h3 className="entry__price">{has.name} <span><b>{naira(has.price)}</b> a month</span></h3>}
         <div className="entry__acts">
           {guest ? <><button className="btn btn--solid" onClick={() => open({ account: 'up', then: f })}>Create account</button><button className="btn btn--ghost" onClick={() => open({ account: 'in', then: f })}>Sign in</button></> : <>
             {hours && <button className="btn btn--solid" onClick={() => { buyHours(); close(); notify(`${EXTRA.hours} hours added`) }}>Buy {EXTRA.hours} hours for {naira(EXTRA.price)}</button>}
