@@ -1,0 +1,34 @@
+name: Mac test build
+# Builds SMAT-Church-Mac.dmg and checks that it starts. Not attached to releases until it has been tested on a real Mac.
+on:
+  push:
+    branches: ['mac-build']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npx electron-builder --mac --publish never
+      - name: The app starts and serves its page
+        run: |
+          APP="release/mac-universal/SMAT Church.app"
+          codesign --verify --deep --strict "$APP"
+          "$APP/Contents/MacOS/SMAT Church" &
+          curl -sSf --retry 30 --retry-delay 1 --retry-connrefused http://localhost:5174/ | grep -q '<div id="root">'
+          kill $!
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SMAT-Church-Mac
+          path: release/SMAT-Church-Mac.dmg
+          if-no-files-found: error

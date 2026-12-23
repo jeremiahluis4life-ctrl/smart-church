@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { uid, type Settings, type Theme } from './data'
-import { blobToDataUrl, download, useSaved, media, progress, savedKeys, useMediaUrl, type MediaInfo } from './store'
+import { blobToDataUrl, download, media, progress, savedKeys, useMediaUrl, type MediaInfo } from './store'
 import { Icon, type IconName } from './icons'
+import { SoundCheck, SoundGuide } from './SoundCheck'
+import type { useListener } from './listening'
 import { Seg, Select, Toggle } from './ui'
 
 export type Usage = { songId: string; title: string; ccli?: string; date: string }
 
-export function SettingsPanel({ settings, setSettings, usage, setUsage, setMediaList, notify }: {
+export function SettingsPanel({ settings, setSettings, usage, setUsage, setMediaList, notify, listener, open }: {
+  listener: ReturnType<typeof useListener>
+  open: boolean
   settings: Settings
   setSettings: (f: (s: Settings) => Settings) => void
   themes: Theme[]
@@ -78,6 +82,7 @@ export function SettingsPanel({ settings, setSettings, usage, setUsage, setMedia
   const sections: { id: string; label: string; icon: IconName }[] = [
     { id: 'church', label: 'Church', icon: 'bookmark' },
     { id: 'present', label: 'Presenting', icon: 'monitor' },
+    { id: 'ai', label: 'AI', icon: 'speak' },
     { id: 'ccli', label: 'Songs & CCLI', icon: 'message' },
     { id: 'bibles', label: 'Bibles', icon: 'bookmark' },
     { id: 'connect', label: 'Remote & OBS', icon: 'send' },
@@ -101,6 +106,9 @@ export function SettingsPanel({ settings, setSettings, usage, setUsage, setMedia
       <div className="settings__body" key={tab}>
         {tab === 'church' && (
           <Group title="Church">
+            <Row label="Appearance" hint="System follows this computer’s light or dark mode.">
+              <Seg label="Appearance" value={settings.ui} onChange={ui => set({ ui })} options={[{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} />
+            </Row>
             <Row label="Church name" hint="Shown on the logo screen when no logo is uploaded." stack>
               <input className="field" value={settings.churchName} onChange={e => set({ churchName: e.target.value })} aria-label="Church name" placeholder="Church name" />
             </Row>
@@ -139,7 +147,6 @@ export function SettingsPanel({ settings, setSettings, usage, setUsage, setMedia
 
         {tab === 'present' && (
           <Group title="Presenting">
-            <Row label="Appearance"><Seg label="Appearance" value={settings.ui} onChange={ui => set({ ui })} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }]} /></Row>
             <Row label="Transition" hint="How one slide changes to the next.">
               <Select label="Transition" value={settings.transition} onChange={transition => set({ transition })} options={transitions.map(v => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }))} />
             </Row>
@@ -149,13 +156,22 @@ export function SettingsPanel({ settings, setSettings, usage, setUsage, setMedia
             <Row label="Preview before live" hint="Clicking a slide previews it; press Enter to send it live.">
               <Toggle label="Preview before live" checked={settings.previewFirst} onChange={previewFirst => set({ previewFirst })} />
             </Row>
-            <Row label="AI input" hint="The microphone or sound desk the AI listens to.">
-              <ListenInput />
-            </Row>
-            <Row label="AI goes live" hint="When the AI hears a verse or a quote, it shows it on the screen at once instead of waiting in Preview.">
-              <Toggle label="AI goes live" checked={!!settings.listenLive} onChange={listenLive => set({ listenLive })} />
-            </Row>
           </Group>
+        )}
+
+        {tab === 'ai' && (
+          <>
+            <Group title="AI listening">
+              <SoundCheck listener={listener} open={open} row={Row} />
+              <Row label="AI goes live" hint="When the AI hears a verse, it shows it on the screen at once instead of waiting in Preview. Whatever is already on the screen always follows the reader.">
+                <Toggle label="AI goes live" checked={!!settings.listenLive} onChange={listenLive => set({ listenLive })} />
+              </Row>
+              <Row label="Show transcription" hint="The words the AI hears, at the bottom of this window. When off, it still listens and finds scriptures in the background.">
+                <Toggle label="Show transcription" checked={!settings.hideHeard} onChange={show => set({ hideHeard: !show })} />
+              </Row>
+            </Group>
+            <Group title="Connect your sound"><SoundGuide /></Group>
+          </>
         )}
 
         {tab === 'ccli' && (
@@ -281,11 +297,4 @@ function LogoPreview({ id, name }: { id?: string; name: string }) {
       {id && url ? <img src={url} alt="Church logo" /> : <span>{name || 'SMΛT Church'}</span>}
     </div>
   )
-}
-
-function ListenInput() {
-  const [input, setInput] = useSaved('listenInput', '')
-  const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
-  useEffect(() => { navigator.mediaDevices?.enumerateDevices().then(d => setDevices(d.filter(x => x.kind === 'audioinput' && x.deviceId && x.deviceId !== 'default'))).catch(() => {}) }, [])
-  return <Select label="AI input" value={input} onChange={setInput} options={[{ value: '', label: 'Default input' }, ...devices.map((d, i) => ({ value: d.deviceId, label: d.label || `Sound input ${i + 1}` }))]} />
 }

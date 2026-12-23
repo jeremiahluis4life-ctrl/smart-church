@@ -1,3 +1,5 @@
+import type { PDFPageProxy } from 'pdfjs-dist'
+import { withoutFooters } from './follow'
 import { createPortal } from 'react-dom'
 import type { Hymn } from './hymns'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -147,6 +149,10 @@ function Bible({ showScripture, notify }: { showScripture: ShowScripture; notify
   const online = useOnline()
   const [q, setQ] = useState('')
   const [trId, setTrId] = useSaved('translation', 'KJV')
+  useEffect(() => { // changed by voice ("give us that in NIV")
+    const on = () => setTrId(JSON.parse(localStorage.getItem('sc1:translation') ?? '"KJV"'))
+    addEventListener('sc1:translation', on); return () => removeEventListener('sc1:translation', on)
+  }, [setTrId])
   const [per, setPer] = useSaved('versesPerSlide', 1)
   const [list, setList] = useState<Translation[]>(BUNDLED)
   const [result, setResult] = useState<Awaited<ReturnType<typeof lookup>> | 'loading'>(null)
@@ -340,17 +346,22 @@ async function pdfLines(file: File) {
   const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise
   const out: PdfLine[] = []
   for (let p = 1; p <= pdf.numPages; p++) {
-    const { items } = await (await pdf.getPage(p)).getTextContent()
-    const rows = new Map<number, { x: number; s: string; h: number }[]>()
-    for (const it of items) {
-      if (!('str' in it) || !it.str.trim()) continue
-      const y = Math.round(it.transform[5])
-      rows.set(y, [...(rows.get(y) ?? []), { x: it.transform[4], s: it.str, h: it.height || Math.abs(it.transform[3]) }])
-    }
-    ;[...rows.entries()].sort((a, b) => b[0] - a[0]).forEach(([y, parts], i, all) => {
-      out.push({ text: parts.sort((a, b) => a.x - b.x).map(x => x.s).join(' ').replace(/\s+/g, ' ').trim(), h: Math.max(...parts.map(x => x.h)), gap: i ? all[i - 1][0] - y : Infinity })
-    })
+    out.push(...(await pageLines(await pdf.getPage(p))))
   }
+  return out
+}
+async function pageLines(page: PDFPageProxy) {
+  const out: PdfLine[] = []
+  const { items } = await page.getTextContent()
+  const rows = new Map<number, { x: number; s: string; h: number }[]>()
+  for (const it of items) {
+    if (!('str' in it) || !it.str.trim()) continue
+    const y = Math.round(it.transform[5])
+    rows.set(y, [...(rows.get(y) ?? []), { x: it.transform[4], s: it.str, h: it.height || Math.abs(it.transform[3]) }])
+  }
+  ;[...rows.entries()].sort((a, b) => b[0] - a[0]).forEach(([y, parts], i, all) => {
+    out.push({ text: parts.sort((a, b) => a.x - b.x).map(x => x.s).join(' ').replace(/\s+/g, ' ').trim(), h: Math.max(...parts.map(x => x.h)), gap: i ? all[i - 1][0] - y : Infinity })
+  })
   return out
 }
 // ---------------- Media (images, video, audio, PDF / PowerPoint) ----------------
@@ -359,7 +370,7 @@ async function importPdf(file: File, onPage: (i: number, n: number) => void) {
   const pdfjs = await import('pdfjs-dist')
   pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
   const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise
-  const ids: string[] = []
+  const ids: string[] = [], pages: string[][] = []
   for (let i = 1; i <= pdf.numPages; i++) {
     onPage(i, pdf.numPages)
     const page = await pdf.getPage(i)
@@ -372,8 +383,10 @@ async function importPdf(file: File, onPage: (i: number, n: number) => void) {
     const id = uid()
     await media.put({ id, name: `${file.name} · ${i}`, type: 'image/jpeg', blob, tag: 'pdf' })
     ids.push(id)
+    pages.push((await pageLines(page)).map(l => l.text)) // the page is a picture; its words let listening follow the presenter
   }
-  return ids
+  const words = withoutFooters(pages)
+  return ids.map((id, i) => ({ id, words: words[i] || undefined }))
 }
 
 function Media({ mediaList, setMediaList, addItem, notify, onApplyBg, onBrowseOnline }: {
@@ -392,8 +405,8 @@ function Media({ mediaList, setMediaList, addItem, notify, onApplyBg, onBrowseOn
       const label = list.length > 1 ? `Importing ${i + 1} of ${list.length}: ${f.name}` : `Importing ${f.name}`
       try {
         if (f.type === 'application/pdf') {
-          const ids = await importPdf(f, (p, n) => progress.set({ label: `${f.name}: page ${p} of ${n}`, value: (p - 1) / n }))
-          addItem({ kind: 'pdf', title: f.name.replace(/\.pdf$/i, ''), slides: ids.map((id, k) => ({ kind: 'media', mediaId: id, name: `Slide ${k + 1}`, type: 'image/jpeg' })) })
+          const pages = await importPdf(f, (p, n) => progress.set({ label: `${f.name}: page ${p} of ${n}`, value: (p - 1) / n }))
+          addItem({ kind: 'pdf', title: f.name.replace(/\.pdf$/i, ''), slides: pages.map((p, k) => ({ kind: 'media', mediaId: p.id, name: `Slide ${k + 1}`, type: 'image/jpeg', words: p.words })) })
         } else if (/\.(pptx?|key)$/i.test(f.name)) {
           notify('For PowerPoint or Keynote, choose File › Export › PDF, then drop the PDF here.')
         } else if (/^(image|video|audio)\//.test(f.type)) {

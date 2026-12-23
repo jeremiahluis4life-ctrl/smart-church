@@ -53,6 +53,22 @@
       "icon": "build/icon.png",
       "artifactName": "SMAT-Church-Setup.${ext}"
     },
+    "mac": {
+      "target": {
+        "target": "dmg",
+        "arch": "universal"
+      },
+      "icon": "build/icon.png",
+      "category": "public.app-category.productivity",
+      "artifactName": "SMAT-Church-Mac.${ext}",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "SMAT Church listens to the preacher to find Bible verses.",
+        "NSCameraUsageDescription": "SMAT Church shows your camera on the screen.",
+        "NSLocalNetworkUsageDescription": "SMAT Church connects to your phone remote and OBS."
+      }
+    },
     "nsis": {
       "oneClick": false,
       "perMachine": false,

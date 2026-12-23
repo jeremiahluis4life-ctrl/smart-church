@@ -6,9 +6,13 @@ const ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'ei
 const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety']
 const W = `(?:${[...ONES, ...TENS.filter(Boolean), 'hundred', 'and'].join('|')})`
 
-/** "chapter twenty-three verse one" → "chapter 23 verse 1"; "a hundred and nineteen" → 119. */
+const NTH = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth', 'eleventh', 'twelfth', 'thirteenth', 'fourteenth', 'fifteenth', 'sixteenth', 'seventeenth', 'eighteenth', 'nineteenth']
+const TENTHS = TENS.map(t => t.replace(/y$/, 'ieth'))
+const ORDINAL = new RegExp(`(?<!hundred\\s(?:and\\s)?)\\b(?:(?:(${TENS.filter(Boolean).join('|')})[\\s-]+)?(${NTH.join('|')})|(${TENTHS.filter(Boolean).join('|')})|(\\d{1,3})(?:st|nd|rd|th))\\s+(verse|chapter)\\b`, 'gi')
+
+/** "the seventh verse" → "the verse 7", then "chapter twenty-three verse one" → "chapter 23 verse 1"; "a hundred and nineteen" → 119. */
 export function spokenToDigits(text: string) {
-  return text.replace(new RegExp(`\\b(?:a\\s+)?${W}(?:[\\s-]+${W})*\\b`, 'gi'), run => {
+  return text.replace(ORDINAL, (_, ten = '', nth = '', tenth = '', n, what) => `${what} ${n ?? (tenth ? TENTHS.indexOf(tenth.toLowerCase()) * 10 : Math.max(0, TENS.indexOf(ten.toLowerCase())) * 10 + NTH.indexOf(nth.toLowerCase()) + 1)}`).replace(new RegExp(`\\b(?:a\\s+)?${W}(?:[\\s-]+${W})*\\b`, 'gi'), run => {
     const words = run.toLowerCase().split(/[\s-]+/).filter(w => w !== 'a' && w !== 'and')
     if (!words.length) return run
     // Consecutive numbers stay apart: "three sixteen" is 3 16, "twenty three" is 23, "one hundred and nineteen" is 119.
@@ -52,16 +56,21 @@ const NAMES = [...BOOKS.map(b => ({ b, re: bookPattern(b.name) })), ...Object.en
 const BOOK = `(${NAMES.map(n => n.re).join('|')})`
 const TO = `(?:\\s*(?:-|–|to|through|and)\\s*(\\d{1,3}))?`
 const REF = new RegExp(
-  `\\b${BOOK}\\s*(?:,\\s*)?(?:chapter\\s+)?(\\d{1,3})(?:(?:\\s*(?::|\\.|,?\\s*(?:from\\s+)?(?:verses?|vs?\\.?))\\s*|\\s+)(\\d{1,3})${TO})?`,
+  `\\b${BOOK}\\s*(?:,\\s*)?(?:chapter\\s+)?(\\d{1,3})(?:(?:\\s*(?::|\\.|[,.]?\\s*(?:(?:and|then|now)\\s+)*(?:from\\s+)?(?:the\\s+)?(?:verses?|vs?\\.?))\\s*|\\s+)(\\d{1,3})${TO})?`,
   'gi',
 )
+
+// The book said last: "chapter 3 of Luke", "verse 7 of Luke 3".
+const OF = `\\s+(?:of|in|from)\\s+(?:the\\s+)?(?:book\\s+of\\s+)?${BOOK}\\b`
+const CH_OF = new RegExp(`\\bchapter\\s+(\\d{1,3})${OF}(?!\\s+(?:chapter\\s+)?\\d)`, 'gi')
+const V_OF = new RegExp(`\\bverses?\\s+(\\d{1,3})${TO}${OF}\\s+(?:chapter\\s+)?(\\d{1,3})\\b`, 'gi')
 
 /** Every reference in the text, as "Book chapter:verse–verse" (verse left off for a whole chapter). */
 export const findRefs = (said: string) => findRefsAt(said).map(r => r.ref)
 
 /** Each reference with the words said after it. */
 export function findRefsAt(said: string) {
-  const text = spokenToDigits(said)
+  const text = spokenToDigits(said).replace(CH_OF, '$2 chapter $1').replace(V_OF, (_, v, to, book, ch) => `${book} ${ch}:${v}${to ? `-${to}` : ''}`)
   const out: { ref: string; after: string }[] = []
   for (const m of text.matchAll(REF)) {
     const whole = m[0].toLowerCase()
@@ -86,54 +95,72 @@ export type Move = { step: number } | { verse: number; to?: number } | { chapter
 const FILLER = /\b(?:please|pls|now|okay|ok|alright|right|so|and|then|lets|let|us|can|could|would|will|you|me|for|go|to|the|a|an|just|again|yes|yeah|kindly|quickly|it|that|this|there|church|brethren|operator|media|team|sir|ma|uh|um|oh|hey|lord)\b/g
 const NEXT = /^(?:next|next one|forward|forwards|ahead|on|onward|onwards|continue|proceed|advance|keep going|carry on|move on|move forward|move|further|down|after|following|skip)$/
 const PREV = /^(?:back|backward|backwards|back up|previous|previous one|before|rewind|return|reverse|up|last one|go back|move back)$/
-const CLEAR = /^(?:stop|clear|clear screen|blank|blank screen|hide|take off|take down|remove|off|close|enough|clear out)$/
-const SHOW = /^(?:show|display|project|live|go live|put up|put on|send|present|bring up|on screen|screen)$/
+// Only words that can't be preaching ("Stop it!", "Enough.", "Show me."): the AI works out the rest.
+const CLEAR = /^(?:clear|clear screen|blank|blank screen|hide screen|take down|take off screen|clear out)$/
+const SHOW = /^(?:show|show on screen|display|project|put up|put on screen|bring up|on screen)$/
 
 /** A spoken command for the passage on screen: "next", "go back", "verse 4", "chapter 5", "next chapter", "clear the screen". */
 export function findMove(said: string): Move | undefined {
   const s = spokenToDigits(said).toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').replace(/\s+/g, ' ').trim()
   if (/\b(?:next|following) chapter\b/.test(s)) return { chapterStep: 1 }
   if (/\b(?:previous|last) chapter\b|\bchapter before\b|\bback a chapter\b/.test(s)) return { chapterStep: -1 }
-  if (/\b(?:next|following) (?:verse|one|scripture|slide|line)s?\b|\bverse after\b|\bforward a verse\b/.test(s)) return { step: 1 }
-  if (/\b(?:previous|last) (?:verse|one|scripture|slide|line)s?\b|\b(?:verse|one) before\b|\bback (?:a|one) verse\b/.test(s)) return { step: -1 }
-  if (/\b(?:first verse|beginning of the chapter|from the top)\b/.test(s)) return { verse: 1 }
+  const short = s.split(' ').length <= 6
+  if (short && /\b(?:next|following) (?:1|scripture|line)\b/.test(s)) return { step: 1 } // "our next scripture is found in…" is an announcement
+  if (short && /\b(?:previous|last) (?:1|scripture|line)\b/.test(s)) return { step: -1 }
+  if (/\b(?:next|following) (?:verse|slide)s?\b|\bverse after\b|\bforward a verse\b/.test(s)) return { step: 1 }
+  if (/\b(?:previous|last) (?:verse|slide)s?\b(?! (?:of|in|from)\b)|\bverse before\b|\bback (?:a|one) verse\b/.test(s)) return { step: -1 }
+  if (/\b(?:beginning of the chapter|from the top)\b/.test(s)) return { verse: 1 }
   const v = /\b(?:verses?|vs)\s+(\d{1,3})(?:\s*(?:-|to|through|till|until)\s*(\d{1,3}))?/.exec(s)
   if (v) return { verse: +v[1], to: v[2] ? +v[2] : undefined }
-  const c = /\bchapter\s+(\d{1,3})\b/.exec(s)
+  const c = /(?<!\b(?:new|another|my|your|our|his|her|their|a) )\bchapter\s+(\d{1,3})\b(?! (?:of|in) (?:my|your|our|his|her|their|life|a)\b)/.exec(s) // not "a new chapter 3 in your life"
   if (c) return { chapter: +c[1] }
   // A bare word ("next", "go back", "stop") only counts said on its own, not inside a sentence like "next Sunday we…".
-  if (s.split(' ').length > 6) return
+  if (!short) return
   const core = s.replace(FILLER, ' ').replace(/\s+/g, ' ').trim()
   if (NEXT.test(core)) return { step: 1 }
   if (PREV.test(core)) return { step: -1 }
   if (CLEAR.test(core)) return { act: 'clear' }
-  if (SHOW.test(core)) return { act: 'show' }
+  if ((SHOW.test(core) && !/\bshow (?:me|us)\b/.test(s)) || s === 'go live') return { act: 'show' }
 }
 
 const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim()
 const COMMON = new Set('that this with have from they will your were what there their them then when unto into upon which about would could should going because'.split(' '))
 // Every verse, and for each three words in a row the verses that have them, so a check looks at a handful of verses, not 31,000.
-const flat = new WeakMap<BibleData, { verses: { ref: string; text: string }[]; tri: Map<string, number[]> }>()
+type Flat = { verses: { ref: string; text: string }[]; tri: Map<string, number[]> }
+const flat = new WeakMap<BibleData, Flat>()
+/** Built a book at a time: all at once, the app stands still for seconds on a slower computer. */
+function* flatIndex(bible: BibleData) {
+  const ix: Flat = { verses: [], tri: new Map() }
+  for (const b of bible.books) {
+    const name = BOOKS.find(x => x.id === b.id)?.name ?? b.name
+    b.chapters.forEach((ch, c) => ch.forEach((t, v) => {
+      if (!t) return
+      const k = ix.verses.push({ ref: `${name} ${c + 1}:${v + 1}`, text: ` ${plain(t)} ` }) - 1
+      const w = plain(t).split(' ')
+      for (let j = 0; j + 2 < w.length; j++) {
+        const key = `${w[j]} ${w[j + 1]} ${w[j + 2]}`, list = ix.tri.get(key)
+        if (!list) ix.tri.set(key, [k]); else if (list.at(-1) !== k) list.push(k)
+      }
+    }))
+    yield
+  }
+  flat.set(bible, ix)
+  return ix
+}
+const finish = <T>(steps: Generator<unknown, T>) => { let x = steps.next(); while (!x.done) x = steps.next(); return x.value }
+/** Gets a Bible ready to be recognised while the app stays usable: `quoted` word for word, else in other wordings. */
+export async function prepareBible(bible: BibleData, quoted: boolean) {
+  if (isPrepared(bible, quoted) || building.has(bible)) return
+  building.add(bible)
+  for (const _ of { [Symbol.iterator]: () => (quoted ? flatIndex(bible) : looseIndex(bible)) }) await new Promise(r => setTimeout(r, 15))
+  building.delete(bible)
+}
+const building = new WeakSet<BibleData>()
+export const isPrepared = (bible: BibleData, quoted: boolean) => (quoted ? flat : loose).has(bible)
 
 /** A verse the preacher is quoting word for word: at least `min` words in a row (three of them real words) that match one verse. Best (longest) match wins. */
 export function findQuoted(said: string, bible: BibleData, min = 7) {
-  let ix = flat.get(bible)
-  if (!ix) {
-    ix = { verses: [], tri: new Map() }
-    for (const b of bible.books) {
-      const name = BOOKS.find(x => x.id === b.id)?.name ?? b.name
-      b.chapters.forEach((ch, c) => ch.forEach((t, v) => {
-        if (!t) return
-        const k = ix!.verses.push({ ref: `${name} ${c + 1}:${v + 1}`, text: ` ${plain(t)} ` }) - 1
-        const w = plain(t).split(' ')
-        for (let j = 0; j + 2 < w.length; j++) {
-          const key = `${w[j]} ${w[j + 1]} ${w[j + 2]}`, list = ix!.tri.get(key)
-          if (!list) ix!.tri.set(key, [k]); else if (list.at(-1) !== k) list.push(k)
-        }
-      }))
-    }
-    flat.set(bible, ix)
-  }
+  const ix = flat.get(bible) ?? finish(flatIndex(bible))
   const words = plain(said).split(' ').filter(Boolean)
   // Longest run first, so "for God so loved the world that he gave" beats a common six-word phrase.
   for (let len = Math.min(words.length, 14); len >= min; len--)
@@ -147,7 +174,7 @@ export function findQuoted(said: string, bible: BibleData, min = 7) {
         if (!list.length) break
       }
       const run = ` ${ws.join(' ')} `
-      const hits = (fewest ?? []).filter(k => ix!.verses[k].text.includes(run))
+      const hits = (fewest ?? []).filter(k => ix.verses[k].text.includes(run))
       if (hits.length === 1 || (hits.length > 1 && len >= 9)) return ix.verses[hits[0]].ref // a short phrase found in many verses is ambiguous
     }
   return null
@@ -156,28 +183,47 @@ export function findQuoted(said: string, bible: BibleData, min = 7) {
 // A verse quoted in another version (NIV, NKJV…): the small words change, the rare ones stay ("fig tree", "vines", "olive", "fields").
 // Every verse is scored by the rare words it shares with what was just said, rarer words counting more.
 const STOP = new Set('a an and are as at be but by for from had has have he her him his i if in is it its me my no not of on or our she so that the their them then there they this to up us was we were what when which who will with you your shall unto thee thou thy ye hath'.split(' '))
-const stem = (w: string) => w.replace(/(eth|est|ing|ed|es|s)$/, '').replace(/(.)\1$/, '$1').slice(0, 7) // believeth, believes, believed → believ
-const loose = new WeakMap<BibleData, { refs: string[]; words: Map<string, number[]> }>()
-/** The verse a sentence quotes in any wording: at least 4 rare words in common, clearly ahead of the next best verse. */
-export function findLoose(said: string, bible: BibleData) {
-  let ix = loose.get(bible)
-  if (!ix) {
-    ix = { refs: [], words: new Map() }
-    for (const b of bible.books) {
-      const name = BOOKS.find(x => x.id === b.id)?.name ?? b.name
-      b.chapters.forEach((ch, c) => ch.forEach((t, v) => {
-        if (!t) return
-        const k = ix!.refs.push(`${name} ${c + 1}:${v + 1}`) - 1
-        for (const w of new Set(plain(t).split(' ').filter(w => w.length > 2 && !STOP.has(w)).map(stem))) {
-          const list = ix!.words.get(w)
-          if (list) list.push(k); else ix!.words.set(w, [k])
-        }
-      }))
-    }
-    loose.set(bible, ix)
+export const stem = (w: string) => w.replace(/(eth|est|ing|ed|es|s)$/, '').replace(/(.)\1$/, '$1').slice(0, 7) // believeth, believes, believed → believ
+const content = (s: string) => plain(s).split(' ').filter(w => w.length > 2 && !STOP.has(w)).map(stem)
+/** How many of the verse's own words were said in the verse's order. "Open it immediately or wait" has three words of Luke 12:36, but isn't it. */
+function inOrder(said: string[], verse: string[]) {
+  let was = new Array<number>(verse.length + 1).fill(0)
+  for (const w of said) {
+    const row = [0]
+    verse.forEach((v, j) => row.push(w === v ? was[j] + 1 : Math.max(was[j + 1], row[j])))
+    was = row
   }
-  const n = ix.refs.length
-  const q = [...new Set(plain(said).split(' ').slice(-24).filter(w => w.length > 2 && !STOP.has(w)).map(stem))]
+  return was[verse.length]
+}
+type Loose = { refs: string[]; texts: string[]; words: Map<string, number[]> }
+const loose = new WeakMap<BibleData, Loose>()
+function* looseIndex(bible: BibleData) {
+  const ix: Loose = { refs: [], texts: [], words: new Map() }
+  for (const b of bible.books) {
+    const name = BOOKS.find(x => x.id === b.id)?.name ?? b.name
+    b.chapters.forEach((ch, c) => ch.forEach((t, v) => {
+      if (!t) return
+      const k = ix.refs.push(`${name} ${c + 1}:${v + 1}`) - 1
+      ix.texts.push(t)
+      for (const w of new Set(content(t))) {
+        const list = ix.words.get(w)
+        if (list) list.push(k); else ix.words.set(w, [k])
+      }
+    }))
+    yield
+  }
+  loose.set(bible, ix)
+  return ix
+}
+/**
+ * The verse a sentence quotes in any wording: at least 4 rare words in common, clearly ahead of the next best verse.
+ * A verse the sermon is heading to (`expected`) needs less, so it's found sooner: 3 of them, and close to the best match in the whole Bible.
+ */
+export function findLoose(said: string, bible: BibleData, expected?: Set<string>) {
+  const ix = loose.get(bible) ?? finish(looseIndex(bible))
+  const n = ix.refs.length, words = content(plain(said).split(' ').slice(-24).join(' '))
+  const ordered = (k: number) => inOrder(words, content(ix.texts[k])) >= 3
+  const q = [...new Set(words)]
   const score = new Map<number, { s: number; c: number }>()
   for (const w of q) {
     const list = ix.words.get(w)
@@ -187,7 +233,12 @@ export function findLoose(said: string, bible: BibleData) {
   }
   let best: [number, { s: number; c: number }] | undefined, second = 0
   for (const e of score) if (!best || e[1].s > best[1].s) { second = best?.[1].s ?? 0; best = e } else if (e[1].s > second) second = e[1].s
-  return best && best[1].c >= 4 && best[1].s >= 20 && best[1].s >= second * 1.15 ? ix.refs[best[0]] : null
+  if (expected?.size && best) {
+    let near: [number, { s: number; c: number }] | undefined, rival = 0
+    for (const e of score) if (expected.has(ix.refs[e[0]])) { if (!near || e[1].s > near[1].s) { rival = near?.[1].s ?? 0; near = e } else if (e[1].s > rival) rival = e[1].s }
+    if (near && near[1].c >= 3 && near[1].s >= 14 && near[1].s >= best[1].s * 0.8 && near[1].s >= rival * 1.15 && ordered(near[0])) return ix.refs[near[0]]
+  }
+  return best && best[1].c >= 4 && best[1].s >= 20 && best[1].s >= second * 1.15 && ordered(best[0]) ? ix.refs[best[0]] : null
 }
 
 // ---------------- Songs: follow along while the church sings ----------------

@@ -2,7 +2,7 @@
 
 export type Slide =
   | { kind: 'text'; text: string; label?: string; footer?: string; /** who said a quote, shown under it */ cite?: string }
-  | { kind: 'media'; mediaId: string; name: string; type: string; /** Words shown on top of the picture or video. */ text?: string }
+  | { kind: 'media'; mediaId: string; name: string; type: string; /** Words shown on top of the picture or video. */ text?: string; /** The words printed on an imported page, so listening can follow along. Never shown. */ words?: string }
   | { kind: 'countdown'; minutes?: number; seconds?: number; until?: string; label: string; /** Go to the next slide when it reaches zero. */ next?: boolean }
   | { kind: 'clock'; /** Words above the time, e.g. "Service begins at 10". */ label?: string }
   | { kind: 'camera'; deviceId: string; name: string }
@@ -59,7 +59,7 @@ export type Settings = {
   previewFirst: boolean
   copyright: 'first' | 'all' | 'none'
   ccliLicense: string
-  ui: 'dark' | 'light'
+  ui: 'system' | 'light' | 'dark'
   songTheme: string
   scriptureTheme: string
   /** Default style for each other kind of item (and hymns), set in Settings. */
@@ -68,11 +68,12 @@ export type Settings = {
   apiBibleKey?: string
   /** Titles and motion backgrounds stay still (for a projector computer that ignores the system setting). */
   reduceMotion?: boolean
+  hideHeard?: boolean // the AI listens without showing the words it hears
   listenLive?: boolean // Listen sends what it hears straight to Live
 }
 
 export const defaultSettings: Settings = {
-  churchName: 'SMΛT Church', logoPosition: 'top-right', transition: 'fade', previewFirst: false, copyright: 'none', ccliLicense: '', ui: 'dark', songTheme: 'dusk', scriptureTheme: 'paper', midi: false,
+  churchName: 'SMΛT Church', logoPosition: 'top-right', transition: 'fade', previewFirst: false, copyright: 'none', ccliLicense: '', ui: 'system', songTheme: 'dusk', scriptureTheme: 'paper', midi: false,
 }
 
 export const uid = () => Math.random().toString(36).slice(2, 10)
