@@ -1,0 +1,111 @@
+/** Turns the live screen and its sound into H.264 and AAC and hands them to the local server. In a worker because a page's own timers slow down when another window covers it. */
+type Job = { id: string; video: ReadableStream<VideoFrame>; audio: ReadableStream<AudioData>; width: number; height: number; fps: number; bitrate: number }
+
+const parts: Uint8Array[] = []
+let level = 0
+const put = (kind: number, us: number, data: Uint8Array) => {
+  const b = new Uint8Array(9 + data.length), v = new DataView(b.buffer)
+  v.setUint8(0, kind); v.setUint32(1, Math.max(0, Math.round(us / 1000))); v.setUint32(5, data.length); b.set(data, 9)
+  parts.push(b)
+}
+const bytes = (c: EncodedVideoChunk | EncodedAudioChunk) => { const b = new Uint8Array(c.byteLength); c.copyTo(b); return b }
+const join = (list: Uint8Array[]) => {
+  const out = new Uint8Array(list.reduce((n, k) => n + k.length, 0))
+  list.reduce((at, k) => (out.set(k, at), at + k.length), 0)
+  return out
+}
+/** Leaves out the notes some encoders add for services that send several sizes at once (H.264 part 14); not every site expects them. */
+const plain = (b: Uint8Array) => {
+  const v = new DataView(b.buffer), keep: Uint8Array[] = []
+  for (let i = 0; i + 4 < b.length;) { const n = 4 + v.getUint32(i); if ((b[i + 4] & 31) !== 14) keep.push(b.subarray(i, i + n)); i += n }
+  return join(keep)
+}
+const setup = (d?: AllowSharedBufferSource) => d && (ArrayBuffer.isView(d) ? new Uint8Array(d.buffer as ArrayBuffer, d.byteOffset, d.byteLength) : new Uint8Array(d as ArrayBuffer)).slice()
+const fail = (e: unknown) => postMessage({ problem: e instanceof Error ? e.message : String(e) })
+
+onmessage = async ({ data: { id, video, audio, width, height, fps, bitrate } }: MessageEvent<Job>) => {
+  const start = performance.now(), now = () => (performance.now() - start) * 1000
+  const canvas = new OffscreenCanvas(width, height), g = canvas.getContext('2d', { alpha: false, willReadFrequently: true })! // in normal memory: pictures drawn on the graphics card can get stuck on their way to the encoder
+
+  // The computer's video chip does this with little work, but some take the pictures and never give any back, or break off. Then the slower way, which always works.
+  let pictures: VideoEncoder, heard = 0, chip = true
+  const encoder = () => {
+    const mine: VideoEncoder = new VideoEncoder({ error: e => { if (mine !== pictures) return; if (chip) slower(); else fail(e) }, output: (c, m) => {
+      if (mine !== pictures) return
+      heard = performance.now()
+      const d = setup(m?.decoderConfig?.description)
+      if (d) put(0, c.timestamp, d)
+      put(c.type === 'key' ? 1 : 2, c.timestamp, plain(bytes(c)))
+    } })
+    mine.configure({ codec: 'avc1.4d0028', width, height, bitrate, framerate: fps, bitrateMode: 'constant', latencyMode: 'realtime', hardwareAcceleration: chip ? 'no-preference' : 'prefer-software', avc: { format: 'avc' } })
+    heard = performance.now()
+    return mine
+  }
+  const slower = () => { chip = false; whole = -1; const old = pictures; pictures = encoder(); if (old.state !== 'closed') old.close(); console.info('video chip gave nothing: using the processor') }
+  let shown = -1, whole = -1
+  pictures = encoder()
+  const sound = new AudioEncoder({ error: fail, output: (c, m) => {
+    if (m?.decoderConfig) put(3, c.timestamp, setup(m.decoderConfig.description) ?? new Uint8Array([0x11, 0x90])) // AAC-LC, 48 kHz, stereo
+    put(4, c.timestamp, bytes(c))
+  } })
+  sound.configure({ codec: 'mp4a.40.2', sampleRate: 48000, numberOfChannels: 2, bitrate: 128_000 })
+
+  // The screen only sends a picture when something moves; the sites want a steady number, so the newest one is drawn again.
+  let newest: VideoFrame | undefined
+  void (async () => {
+    const r = video.getReader()
+    for (let f = await r.read(); !f.done; f = await r.read()) {
+      const v = f.value
+      newest?.close()
+      newest = undefined
+      if (Math.abs(v.displayWidth / v.displayHeight - width / height) < 0.01) { newest = v; continue } // already the right shape: straight to the encoder, which is much less work
+      const k = Math.min(width / v.displayWidth, height / v.displayHeight), w = v.displayWidth * k, h = v.displayHeight * k
+      if (w < width - 2 || h < height - 2) { g.fillStyle = '#000'; g.fillRect(0, 0, width, height) }
+      g.drawImage(v, (width - w) / 2, (height - h) / 2, w, h)
+      v.close()
+    }
+    postMessage({ problem: 'closed' })
+  })().catch(fail)
+
+  const draw = setInterval(() => {
+    const n = Math.floor(now() * fps / 1e6)
+    if (performance.now() - heard > 2500) { if (chip) slower(); else if (performance.now() - heard > 6000) { clearInterval(draw); return fail('this computer could not make the video') } }
+    if (n <= shown || pictures.encodeQueueSize > 4 || pictures.state !== 'configured') return // a computer that can't keep up shows fewer pictures, on time
+    shown = n
+    const f = new VideoFrame(newest ?? canvas, { timestamp: Math.round(n * 1e6 / fps) }), key = Math.floor(n / fps / 2)
+    pictures.encode(f, { keyFrame: key !== whole })
+    whole = key
+    f.close()
+  }, 1000 / fps / 3)
+
+  void (async () => {
+    const r = audio.getReader()
+    let next = -1
+    for (let f = await r.read(); !f.done; f = await r.read()) {
+      const a = f.value, us = a.numberOfFrames / a.sampleRate * 1e6, due = now() - us
+      if (next < 0 || Math.abs(due - next) > 120_000) next = Math.max(0, due) // sound cards keep slightly different time: step back onto ours
+      const data = new Float32Array(a.numberOfFrames * 2)
+      for (const ch of [0, 1]) a.copyTo(data.subarray(ch * a.numberOfFrames, (ch + 1) * a.numberOfFrames), { planeIndex: Math.min(ch, a.numberOfChannels - 1), format: 'f32-planar' })
+      for (let i = 0; i < data.length; i += 8) level = Math.max(level, Math.abs(data[i]))
+      const same = new AudioData({ format: 'f32-planar', sampleRate: a.sampleRate, numberOfFrames: a.numberOfFrames, numberOfChannels: 2, timestamp: Math.round(next), data })
+      next += us
+      a.close()
+      if (sound.state === 'configured') sound.encode(same)
+      same.close()
+    }
+  })().catch(fail)
+
+  // Handed over in order, one parcel at a time.
+  let misses = 0
+  for (;;) {
+    await new Promise(r => setTimeout(r, 120))
+    if (!parts.length) continue
+    const sent = parts.splice(0), loud = level
+    level = 0
+    const r = await fetch(`/api/stream/data?id=${id}&level=${loud.toFixed(4)}`, { method: 'POST', headers: { 'x-smat': '1' }, body: join(sent) }).catch(() => null)
+    if (r?.ok) { misses = 0; continue }
+    if (r?.status === 409 || ++misses > 20) break
+  }
+  clearInterval(draw)
+  postMessage({ over: true })
+}

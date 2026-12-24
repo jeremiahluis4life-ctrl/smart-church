@@ -53,7 +53,7 @@ export function bubble(box: HTMLElement, pill: HTMLElement, { spots, on, pick, p
     if (jump || first || goal < 0 || still.matches || document.documentElement.dataset.motion === 'reduced') snap()
     else run()
   }
-  const measure = () => { at = spots(); box.style.touchAction = box.scrollWidth > box.clientWidth + 1 ? '' : 'pan-y'; if (!hold) go(on(), true) }
+  const measure = () => { at = spots(); box.style.touchAction = box.scrollWidth > box.clientWidth + 1 ? '' : 'pan-y'; if (!hold) go(on(), !raf) } // a choice that also resizes the row must not cut its own slide short
 
   const down = (e: PointerEvent) => {
     if (e.button || goal < 0 || box.matches(':disabled, :disabled *') || box.scrollWidth > box.clientWidth + 1) return

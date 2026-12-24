@@ -1,3 +1,6 @@
+import { cameraName, cameraProblem, cameras } from './camera'
+import { isPhone, onPhones, phoneStream, takePhone } from './phones'
+import { setAir } from './stream'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { Background, LogoPosition, Slide, Theme, Transition } from './data'
 
@@ -116,23 +119,58 @@ export function useMediaUrl(id?: string) {
   return url
 }
 
-/** Live camera / capture card. Works offline. */
-export function useCamera(deviceId?: string) {
-  const [stream, setStream] = useState<MediaStream | null>(null)
+// A camera already running in the presenter's window is shared with every other place that shows it, so switching to it is instant, on the projector too.
+type Lender = Window & { scCams?: { id: string; s: MediaStream }[] }
+const lender = (): Lender => { try { return (opener as Lender | null)?.scCams ? opener as Lender : window } catch { return window } }
+if (!new URLSearchParams(location.search).has('view')) (window as Lender).scCams = []
+const running = (id: string) => lender().scCams?.find(c => c.id === id && c.s.getVideoTracks()[0]?.readyState === 'live')?.s.clone()
+
+/** Live camera / capture card. Works offline. Comes back by itself after it was unplugged or used by another app. */
+export function useCamera(deviceId?: string, name = '') {
+  const [state, setState] = useState<{ stream: MediaStream | null; problem?: string }>({ stream: null })
   useEffect(() => {
-    if (!deviceId || !navigator.mediaDevices) return
-    let s: MediaStream | null = null
-    let live = true
-    navigator.mediaDevices
-      .getUserMedia({ video: deviceId === 'default' ? true : { deviceId: { exact: deviceId }, width: 1920, height: 1080 }, audio: false })
-      .then(st => (live ? setStream((s = st)) : st.getTracks().forEach(t => t.stop())), () => setStream(null))
+    if (deviceId && isPhone(deviceId)) {
+      const take = () => { const stream = phoneStream(deviceId); setState({ stream, problem: stream ? undefined : 'Not connected' }) }
+      take()
+      return onPhones(take)
+    }
+    const md = navigator.mediaDevices
+    if (!deviceId || !md) return
+    let s: MediaStream | null = null, live = true, busy = false, had = false, retry = 0
+    const cams = (window as Lender).scCams
+    const open = async () => {
+      if (!live || busy || s) return
+      busy = true
+      clearTimeout(retry)
+      try {
+        // In another USB port a camera gets a new id: find it by name. Not once it has run, or a second one of the same model would take its place.
+        const warm = running(deviceId)
+        const all = had || warm ? [] : await cameras(), moved = all.some(c => c.id === deviceId) ? undefined : all.find(c => c.name === cameraName(name))
+        const got = warm ?? await md.getUserMedia({ video: deviceId === 'default' ? true : { deviceId: { exact: moved?.id ?? deviceId }, width: 1920, height: 1080, frameRate: 30 }, audio: false })
+        if (!live) return got.getTracks().forEach(t => t.stop())
+        s = got
+        had = true
+        s.getVideoTracks()[0].onended = () => { s = null; setState({ stream: null, problem: 'Not connected' }); open() }
+        cams?.push({ id: deviceId, s })
+        setState({ stream: s })
+      } catch (e) {
+        if (!live) return
+        setState({ stream: null, problem: cameraProblem(e) })
+        if ((e as Error).name !== 'NotAllowedError') retry = window.setTimeout(open, 3000)
+      } finally { busy = false }
+    }
+    open()
+    md.addEventListener('devicechange', open)
     return () => {
       live = false
+      clearTimeout(retry)
+      md.removeEventListener('devicechange', open)
       s?.getTracks().forEach(t => t.stop())
-      setStream(null)
+      cams?.splice(0, cams.length, ...cams.filter(c => c.s !== s))
+      setState({ stream: null })
     }
-  }, [deviceId])
-  return stream
+  }, [deviceId, name])
+  return state
 }
 
 // ---- Live state shared with Output / Stage / Lower-third / Remote windows ----
@@ -140,6 +178,9 @@ export function useCamera(deviceId?: string) {
 export type Mode = 'normal' | 'black' | 'clear' | 'logo'
 /** A timer kept in a corner of the main screen over whatever is live. */
 export type Corner = { slide: Extract<Slide, { kind: 'countdown' | 'clock' }>; startedAt: number; place: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'; size: 's' | 'm' | 'l' }
+
+/** The video a camera or another slide took over from, and where it was (ms). It waits there, paused, and goes on from there. */
+export type Held = { url?: string; mediaId?: string; at: number }
 
 export type Live = {
   corner?: Corner | null
@@ -165,7 +206,7 @@ export type Live = {
   serviceStart?: number
   transition: Transition
   /** from: when it would have been at 0:00, so any screen can work out where it is now; at: how far in it was (ms) when paused. */
-  video: { playing: boolean; token: number; muted: boolean; from?: number; at?: number }
+  video: { playing: boolean; token: number; muted: boolean; subtitles?: boolean; from?: number; at?: number; /** The place dragged to on the time bar; n counts the drags. */ seek?: { to: number; n: number } }
   /** When this background went up; every screen moves it from then. */
   bgSince?: number
   /** The presenter computer's time when the server sent this. */
@@ -174,6 +215,9 @@ export type Live = {
   logoPosition?: LogoPosition
   logoSize?: number
   videoControls?: boolean
+  /** Link of the video waiting in Preview, so the projector can load it before it goes live. */
+  ahead?: string
+  held?: Held
   /** Titles and backgrounds stay still, so the output and stage windows follow the presenter's setting. */
   reduceMotion?: boolean
   churchName: string
@@ -204,6 +248,71 @@ function sendToServer(live: Live) {
     serverOk = false // static hosting / file:// — windows still sync locally
     setTimeout(() => (serverOk = true), 10_000)
   })
+}
+
+/** Browsers refuse sound in a window nobody has clicked, such as a projector that was just reloaded. The desktop app allows it. */
+const mayPlay = () => navigator.userAgent.includes('Electron') || (navigator.userActivation?.hasBeenActive ?? false)
+/** Chrome also allows sound straight away on a site that is often used for it. A silent audio context starts running only then. */
+const soundAllowed = (): Promise<boolean> => new Promise(done => {
+  try {
+    const a = new AudioContext(), end = () => { const ok = a.state === 'running'; void a.close(); done(ok) }
+    if (a.state === 'running') end(); else setTimeout(end, 400)
+  } catch { done(false) }
+})
+const speaker = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('smart-church-sound') : null
+/** Facebook's player forbids sound in a browser until the video itself is clicked (the Windows app is let off). A click on it in Preview counts for the Live panel's copy too, so that window carries its sound, not the projector. */
+const fbClicked = new Set<string>()
+export const isFacebook = (url?: string) => /^https:\/\/([\w-]+\.)?(facebook\.com|fb\.watch)\//.test(url ?? '')
+const fbQuiet = (url?: string) => isFacebook(url) && !navigator.userAgent.includes('Electron') && !fbClicked.has(url!)
+export function setFbClicked(url: string, yes: boolean) { if (yes) fbClicked.add(url); else fbClicked.delete(url); dispatchEvent(new Event('sc-fb')) }
+export const useNeedsClick = (url?: string) => useSyncExternalStore(on => { addEventListener('sc-fb', on); return () => removeEventListener('sc-fb', on) }, () => fbQuiet(url))
+/** Which videos have subtitles, as their site says. YouTube's player tells; for Facebook the local server looks. */
+const withSubtitles = new Map<string, boolean>()
+export function setSubtitles(url: string, has: boolean) { if (withSubtitles.get(url) !== has) { withSubtitles.set(url, has); dispatchEvent(new Event('sc-withSubtitles')) } }
+export function useSubtitles(url?: string) {
+  useEffect(() => {
+    if (url && isFacebook(url) && !withSubtitles.has(url)) fetch('/api/link?url=' + encodeURIComponent(url)).then(r => r.json()).then(d => setSubtitles(url, d.subtitles !== false), () => setSubtitles(url, true)) // can't tell: offer them
+  }, [url])
+  return useSyncExternalStore(on => { addEventListener('sc-withSubtitles', on); return () => removeEventListener('sc-withSubtitles', on) }, () => (url ? withSubtitles.get(url) : undefined))
+}
+export function useMayPlay() {
+  const [ok, setOk] = useState(mayPlay), asked = useRef(false)
+  useEffect(() => { // a player inside this window was refused sound after all: let the other window carry it until someone clicks here
+    const no = () => setOk(false)
+    addEventListener('sc-refused', no)
+    return () => removeEventListener('sc-refused', no)
+  }, [])
+  useEffect(() => {
+    if (ok) return
+    const on = () => mayPlay() && setOk(true)
+    if (!asked.current) { asked.current = true; void soundAllowed().then(yes => yes && setOk(true)) }
+    for (const e of ['pointerup', 'keydown', 'click']) addEventListener(e, on)
+    return () => { for (const e of ['pointerup', 'keydown', 'click']) removeEventListener(e, on) }
+  }, [ok])
+  return ok
+}
+/** The projector says it can carry the sound, for as long as it is open. Returns whether it can. */
+export function useSpeaker(on: boolean) {
+  const ok = useMayPlay()
+  useEffect(() => {
+    if (!on || !ok) return
+    const say = () => speaker?.postMessage(1)
+    say()
+    const t = setInterval(say, 1000)
+    return () => { clearInterval(t); speaker?.postMessage(0) }
+  }, [on, ok])
+  return ok
+}
+/** Is a projector window on this computer carrying the sound? If not, the Live panel plays it, so the room never goes silent. shortcut: a projector opened on another computer isn't heard here, so both play; use Mute there if that matters. */
+export function useProjectorSound() {
+  const [heard, setHeard] = useState(true) // wait to hear from it before playing here too
+  useEffect(() => {
+    let t = setTimeout(setHeard, 2500, false)
+    const on = (e: MessageEvent) => { clearTimeout(t); setHeard(!!e.data); if (e.data) t = setTimeout(setHeard, 5000, false) } // longer than a hidden window's slowed timers
+    speaker?.addEventListener('message', on)
+    return () => { clearTimeout(t); speaker?.removeEventListener('message', on) }
+  }, [])
+  return heard
 }
 
 export function useLive(): Live | null {
@@ -243,6 +352,8 @@ export function useRemoteCommands(run: (cmd: { cmd: string; itemId?: string }) =
   useEffect(() => {
     const es = new EventSource('/api/events')
     es.addEventListener('cmd', e => run(JSON.parse((e as MessageEvent).data)))
+    es.addEventListener('phone', e => takePhone(JSON.parse((e as MessageEvent).data)))
+    es.addEventListener('stream', e => setAir(JSON.parse((e as MessageEvent).data)))
     return () => es.close()
   }, [run])
 }

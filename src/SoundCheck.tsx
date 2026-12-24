@@ -58,7 +58,7 @@ export function SoundCheck({ listener, open, row: Row }: { listener: Listener; /
   )
 }
 
-function InputPicker({ value, onChange, fresh }: { value: string; onChange: (id: string) => void; /** names appear once the microphone is allowed */ fresh: boolean }) {
+export function InputPicker({ value, onChange, fresh, label = 'AI input', none }: { label?: string; /** Can also be nothing at all. */ none?: boolean; value: string; onChange: (id: string) => void; /** names appear once the microphone is allowed */ fresh: boolean }) {
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
   useEffect(() => {
     const md = navigator.mediaDevices
@@ -67,8 +67,8 @@ function InputPicker({ value, onChange, fresh }: { value: string; onChange: (id:
     md?.addEventListener('devicechange', load)
     return () => md?.removeEventListener('devicechange', load)
   }, [fresh])
-  const gone = value && devices.length && !devices.some(d => d.deviceId === value)
-  return <Select label="AI input" value={value} onChange={onChange} options={[{ value: '', label: 'Default input' }, ...devices.map((d, i) => ({ value: d.deviceId, label: d.label || `Sound input ${i + 1}` })), ...(gone ? [{ value, label: 'Not plugged in' }] : [])]} />
+  const gone = value && value !== 'none' && devices.length && !devices.some(d => d.deviceId === value)
+  return <Select label={label} value={value} onChange={onChange} options={[{ value: '', label: 'Default input' }, ...(none ? [{ value: 'none', label: 'No microphone' }] : []), ...devices.map((d, i) => ({ value: d.deviceId, label: d.label || `Sound input ${i + 1}` })), ...(gone ? [{ value, label: 'Not plugged in' }] : [])]} />
 }
 
 const SAYS = {

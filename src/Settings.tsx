@@ -146,7 +146,7 @@ export function SettingsPanel({ settings, setSettings, usage, setUsage, setMedia
               </span>
             </Row>
             <Row label="Hide YouTube controls" hint="Takes YouTube’s buttons and progress bar off the screen. Play and pause from the Live panel instead.">
-              <Toggle checked={settings.videoControls === false} onChange={hide => set({ videoControls: !hide })} label="Hide YouTube controls" />
+              <Toggle checked={!settings.videoControls} onChange={hide => set({ videoControls: !hide })} label="Hide YouTube controls" />
             </Row>
           </Group>
         )}

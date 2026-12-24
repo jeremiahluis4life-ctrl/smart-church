@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>SMΛT Church camera</title>
+<!-- A phone as a camera. Phones give the camera only to a secure page, so this one comes from the website; the picture goes straight to the computer over the church's own network. -->
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#000;color:#f5f5f7;font:16px/1.4 system-ui,-apple-system,sans-serif;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+  body{display:grid;height:100dvh;overflow:hidden}
+  video,main{grid-area:1/1}
+  video{width:100%;height:100%;object-fit:contain;min-height:0}
+  main{position:relative;z-index:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:14px;padding:20px max(20px,env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));text-align:center}
+  body:not(.is-on) main{justify-content:center}
+  p{margin:0;max-width:30ch;text-wrap:balance}
+  .is-on p{padding:7px 14px;border-radius:99px;background:rgb(0 0 0/.6)}
+  div{display:flex;gap:10px}
+  button{height:52px;padding:0 26px;border:0;border-radius:99px;background:#fff;color:#000;font:600 16px/1 inherit;font-family:inherit;touch-action:manipulation;transition:transform .15s}
+  button:active{transform:scale(.96)}
+  button.plain{background:#2c2c2e;color:#fff}
+  [hidden]{display:none!important}
+</style>
+<video playsinline muted autoplay></video>
+<main><p role="status">Use this phone as a camera</p><div><button id="go">Allow camera</button><button id="turn" class="plain" hidden>Turn camera</button></div></main>
+<script>
+  const $ = s => document.querySelector(s), video = $('video'), go = $('#go'), turn = $('#turn'), tell = t => { $('p').textContent = t }
+  const [host, port, key, to] = location.hash.slice(1).split(':')
+  const home = `http://${host}:${port}`, secure = 'getUserMedia' in (navigator.mediaDevices ?? {})
+  const near = /^(localhost|127\.0\.0\.1|10(\.\d{1,3}){3}|192\.168(\.\d{1,3}){2}|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2}|169\.254(\.\d{1,3}){2})$/.test(host) && /^\d{2,5}$/.test(port) // only ever a computer on this network
+  let id; try { id = localStorage.getItem('sc-phone') } catch { /* private window */ }
+  if (!id) { id = crypto.randomUUID?.() ?? String(Math.random()).slice(2); try { localStorage.setItem('sc-phone', id) } catch { /* private window */ } }
+  const name = /iPad/.test(navigator.userAgent) ? 'iPad' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android phone' : 'Phone'
+  let stream, pc, face = 'environment', lock, offer, linking = false
+
+  const camera = async () => {
+    stream?.getTracks().forEach(t => t.stop()) // a phone opens one camera at a time
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: face }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } })
+    video.srcObject = stream
+    video.style.transform = face === 'user' ? 'scaleX(-1)' : ''
+    const track = stream.getVideoTracks()[0]; track.contentHint = 'motion'
+    await pc?.getSenders()[0]?.replaceTrack(track)
+  }
+  const awake = async () => { try { lock = await navigator.wakeLock?.request('screen') } catch { /* low battery: the phone decides */ } }
+  const ready = async text => { // everything is prepared before the tap: a phone opens the small window only right at a tap
+    pc?.close(); offer = null; go.disabled = true
+    const me = pc = new RTCPeerConnection()
+    const sender = me.addTrack(stream.getVideoTracks()[0], stream)
+    me.createDataChannel('here') // closes the moment this page does, so the computer knows at once
+    const codecs = RTCRtpSender.getCapabilities?.('video')?.codecs ?? [], h264 = codecs.filter(c => /h264/i.test(c.mimeType)), rest = codecs.filter(c => /vp8|rtx/i.test(c.mimeType))
+    try { if (h264.length) me.getTransceivers()[0].setCodecPreferences([...h264, ...rest]) } catch { /* its own order is fine */ } // the phone's chip does this one, so it stays cool
+    me.onconnectionstatechange = () => {
+      if (me !== pc) return
+      if (me.connectionState === 'connected') {
+        const p = sender.getParameters(); if (p.encodings?.[0]) { p.encodings[0].maxBitrate = 8e6; p.degradationPreference = 'maintain-resolution'; sender.setParameters(p).catch(() => {}) }
+        linking = false; go.hidden = true; tell('Connected. Keep this page open')
+      }
+      if (me.connectionState === 'disconnected') tell('Weak connection…')
+      if (me.connectionState === 'failed') ready('The connection dropped')
+    }
+    await me.setLocalDescription(await me.createOffer())
+    await Promise.race([new Promise(r => { me.onicegatheringstatechange = () => me.iceGatheringState === 'complete' && r(); if (me.iceGatheringState === 'complete') r() }), new Promise(r => setTimeout(r, 1500))])
+    if (me !== pc) return
+    offer = btoa(JSON.stringify({ id, name, sdp: me.localDescription.sdp }))
+    linking = false; go.hidden = false; go.disabled = false; go.textContent = 'Connect'; tell(text)
+  }
+  go.onclick = async () => {
+    if (!stream) {
+      go.disabled = true
+      try { await camera() } catch (e) { go.disabled = false; return tell(e.name === 'NotAllowedError' ? 'The camera is blocked. Allow it for this page in the phone’s settings, then try again.' : 'The camera didn’t start. Close other apps that use it.') }
+      document.body.classList.add('is-on'); turn.hidden = false; awake()
+      return ready('Point it, then connect')
+    }
+    if (!offer) return
+    linking = true; tell('Connecting…')
+    if (!window.open(`${home}/api/phone?k=${encodeURIComponent(key)}&w=${encodeURIComponent(to)}#${offer}`, 'sc-link')) { linking = false; tell('Allow pop-ups for this page, then tap Connect again') }
+  }
+  turn.onclick = async () => { face = face === 'user' ? 'environment' : 'user'; try { await camera() } catch { face = face === 'user' ? 'environment' : 'user'; camera().catch(() => tell('The camera didn’t start')) } }
+  addEventListener('message', async e => {
+    if (e.origin !== home || !linking) return
+    if (typeof e.data?.sdp !== 'string') return ready(e.data?.problem ?? 'It didn’t connect. Try again')
+    try { await pc.setRemoteDescription({ type: 'answer', sdp: e.data.sdp }) } catch { ready('It didn’t connect. Try again') }
+  })
+  document.addEventListener('visibilitychange', () => { // some phones stop the camera while another page is in front
+    if (document.hidden || !stream) return
+    awake()
+    if (stream.getVideoTracks()[0].readyState === 'ended') camera().catch(() => tell('The camera stopped. Reload this page'))
+    if (linking) setTimeout(() => { if (linking && pc.signalingState === 'have-local-offer') ready('It didn’t connect. Try again') }, 2500)
+  })
+  addEventListener('pagehide', () => pc?.close())
+  if (!secure || !near || !key || !to) { go.hidden = true; tell('Scan the code in SMΛT Church again') }
+</script>
+</html>

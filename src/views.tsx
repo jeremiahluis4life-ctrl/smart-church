@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { isScriptureLabel, seedThemes, type Slide } from './data'
 import { Screen, TitleText } from './Screen'
-import { type Live, mmss, useLive, useNow } from './store'
+import { type Live, mmss, useLive, useNow, useSpeaker, isFacebook } from './store'
 
 const full = () => document.documentElement.requestFullscreen?.().catch(() => {})
 /** An output fills its screen as soon as it opens, like pressing F11. The browser allows it only with the presenter's click passed on; if not, the first click or key here does it. The desktop app does it itself (electron/main.mjs). */
@@ -21,9 +21,9 @@ const textOf = (s?: Slide | null) =>
   s?.kind === 'text' || s?.kind === 'title' ? s.text : s?.kind === 'media' ? s.text || `[${s.name}]` : s?.kind === 'countdown' ? s.label || '[Countdown]' : s?.kind === 'camera' ? `[Camera: ${s.name}]` : s?.kind === 'web' ? `[Web: ${s.name}]` : s?.kind === 'clock' ? '[Clock]' : ''
 
 /** Everything on the main screen, so each place that shows it shows the same. */
-const mainScreen = (l: Live | null, muted = false) => ({
+export const mainScreen = (l: Live | null, muted = false) => ({
   slide: l?.slide ?? null, theme: l?.theme ?? seedThemes[0], bg: l?.bg, bgSince: l?.bgSince, mode: l?.mode, alert: l?.alert, alertStyle: l?.alertStyle, alertPlace: l?.alertPlace, alertSize: l?.alertSize, startedAt: l?.startedAt, transition: l?.transition,
-  video: l?.video && { ...l.video, muted: muted || l.video.muted }, logoId: l?.logoId, logoPosition: l?.logoPosition, logoSize: l?.logoSize, videoControls: l?.videoControls, churchName: l?.churchName, corner: l?.corner,
+  video: l?.video && { ...l.video, muted: muted || l.video.muted }, logoId: l?.logoId, logoPosition: l?.logoPosition, logoSize: l?.logoSize, videoControls: l?.videoControls, ahead: l?.ahead, held: l?.held, churchName: l?.churchName, corner: l?.corner,
 })
 
 /** Projector: full-bleed slide, nothing else. Double-click for fullscreen. */
@@ -38,18 +38,19 @@ function NoFeed({ live }: { live: unknown }) {
 export function Output() {
   useFull()
   const live = useLive()
-  if (live?.projectorLook === 'stage') return <Stage onProjector />
+  const sound = useSpeaker(!(live?.slide?.kind === 'web' && isFacebook(live.slide.url) && !navigator.userAgent.includes('Electron')))
+  if (live?.projectorLook === 'stage') return <Stage onProjector silent={!sound} />
   return (
     <div className="fullscreen" onDoubleClick={full}>
       <NoFeed live={live} />
-      <Screen {...mainScreen(live)} />
+      <Screen {...mainScreen(live, !sound)} />
     </div>
   )
 }
 
 /** Stage / confidence monitor: now, next, clock, service timer and private messages. */
 /** onProjector: the room sees it, so private stage messages and stage-only items stay off. */
-export function Stage({ onProjector }: { onProjector?: boolean }) {
+export function Stage({ onProjector, silent }: { onProjector?: boolean; silent?: boolean }) {
   useFull()
   const live = useLive()
   const now = useNow()
@@ -79,7 +80,7 @@ export function Stage({ onProjector }: { onProjector?: boolean }) {
         ) : (
           <>
             <figure className="stage__now">
-              <Screen {...mainScreen(live, !onProjector)} /> {/* the projector carries the sound */}
+              <Screen {...mainScreen(live, !onProjector || silent)} /> {/* the projector carries the sound */}
               <figcaption>Live</figcaption>
             </figure>
             <figure className="stage__next">

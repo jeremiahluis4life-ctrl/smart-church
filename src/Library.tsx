@@ -7,20 +7,27 @@ import { apiBibleTranslations, BOOKS, BUNDLED, CHAPTERS, findBooks, hasApiKey, l
 import { importBible } from './bibleImport'
 import { ask, lookOf } from './plan'
 import { MediaRoom, roomFor, Tag } from './Plans'
+import { Cameras } from './Cameras'
+import type { useObs } from './obs'
+import { Stream } from './StreamPanel'
 import { Icon } from './icons'
+import { findVideo, videoLink } from './video'
 import { defaultTheme, formatDuration, gradients, importSongText, linesToText, makeTitle, MAX_IMAGE_MB, MAX_VIDEO_MB, type PdfLine, maskDuration, motions, parseDuration, scriptureSuggestions, songSlides, TITLE_MAX, uid, type Background, type ServiceItem, type Settings, type Song, type TitleLayout, type TitleLook } from './data'
 import { BgLayer, Motion } from './Screen'
 import { fetchWithProgress, media, progress, useOnline, useSaved, type MediaInfo } from './store'
-import { Dropdown, Seg, TitleStyle, type Toast } from './ui'
+import { Asked, Dropdown, Seg, TitleStyle, type Toast } from './ui'
 import { BG_FX } from './motion'
 
-type Tab = 'songs' | 'bible' | 'titles' | 'media' | 'backgrounds' | 'timers' | 'more'
+export type Tab = 'songs' | 'bible' | 'titles' | 'media' | 'backgrounds' | 'timers' | 'more'
 export type AddItem = (i: Omit<ServiceItem, 'id' | 'themeId'> & { themeId?: string }) => string
 export type UpdateItem = (id: string, p: Partial<ServiceItem>) => void
 /** Puts a looked-up passage in the service and Preview; keep=false leaves it as a draft the next lookup replaces. */
 export type ShowScripture = (i: Pick<ServiceItem, 'title' | 'slides'> & { kind?: ServiceItem['kind'] }, keep: boolean) => void
 
-export function Library({ songs, setSongs, mediaList, setMediaList, addItem, updateItem, hasItem, isLive, showScripture, notify, settings, onApplyBg, onEditNew }: {
+export function Library({ tab, setTab, obs, songs, setSongs, mediaList, setMediaList, addItem, updateItem, hasItem, isLive, showScripture, notify, settings, onApplyBg, onEditNew }: {
+  tab: Tab
+  setTab: (t: Tab) => void
+  obs: ReturnType<typeof useObs>
   updateItem: UpdateItem
   hasItem: (id: string) => boolean
   /** The item is on screen now, so new typing shouldn't change it. */
@@ -36,7 +43,6 @@ export function Library({ songs, setSongs, mediaList, setMediaList, addItem, upd
   onApplyBg: (bg: Background | undefined) => void
   onEditNew: () => void
 }) {
-  const [tab, setTab] = useSaved<Tab>('libTab', 'songs')
   return (
     <div className="library">
       <div className="libtabs" role="tablist" aria-label="Library">
@@ -52,7 +58,7 @@ export function Library({ songs, setSongs, mediaList, setMediaList, addItem, upd
       {tab === 'media' && <Media mediaList={mediaList} setMediaList={setMediaList} addItem={addItem} notify={notify} onApplyBg={onApplyBg} onBrowseOnline={() => setTab('backgrounds')} />}
       {tab === 'backgrounds' && <Backgrounds mediaList={mediaList} setMediaList={setMediaList} onApplyBg={onApplyBg} notify={notify} />}
       {tab === 'timers' && <Timers addItem={addItem} notify={notify} />}
-      {tab === 'more' && <More addItem={addItem} notify={notify} />}
+      {tab === 'more' && <More addItem={addItem} notify={notify} obs={obs} />}
     </div>
   )
 }
@@ -860,60 +866,40 @@ function PhotoView({ photo, index, count, busy, onIndex, onClose, onUse }: { pho
   )
 }
 
-// ---------------- More: live feeds, web, timers, text slides, sections ----------------
+// ---------------- More: cameras, live video ----------------
 
-function More({ addItem, notify }: { addItem: AddItem; notify: (m: string) => void }) {
+function More({ addItem, notify, obs }: { addItem: AddItem; notify: (m: string) => void; obs: ReturnType<typeof useObs> }) {
   const online = useOnline()
-  const [cams, setCams] = useState<MediaDeviceInfo[]>([])
   const [url, setUrl] = useState('')
-  const [section, setSection] = useState('')
-
-  const findCams = async () => {
-    if (!ask('camera')) return
-    try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: true })
-      s.getTracks().forEach(t => t.stop())
-      setCams((await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'))
-    } catch {
-      notify('Camera access was blocked. Allow it in the browser’s site settings.')
-    }
-  }
+  const [finding, setFinding] = useState(false)
+  const [help, setHelp] = useState(false)
 
   return (
     <div className="more">
-      <h3>Live feeds <Tag f="camera" /></h3>
-      <p className="muted">Cameras and capture cards (Blackmagic, Magewell, AJA show up here).</p>
-      {cams.length ? (
-        <ul className="list">{cams.map((c, i) => <Row key={c.deviceId} title={c.label || `Camera ${i + 1}`} sub="Live video" onClick={() => addItem({ kind: 'camera', title: c.label || `Camera ${i + 1}`, slides: [{ kind: 'camera', deviceId: c.deviceId, name: c.label || `Camera ${i + 1}` }] })} />)}</ul>
-      ) : <button className="btn btn--ghost btn--sm" onClick={findCams}>Find cameras</button>}
+      <Cameras addItem={addItem} />
 
-      <h3>Web page or YouTube</h3>
-      <p className="muted">For a live stream, open it on YouTube, press Share, and paste the link. Most other sites (Facebook, Instagram) block being shown inside other apps.</p>
-      <form className="inline-form" onSubmit={e => {
+      <Asked title="Live video" open={help} onOpen={setHelp}><p>Paste a link from YouTube, Facebook or Twitch, live or recorded. It must be public. A web page works too.</p></Asked>
+      <form className="linkbar" onSubmit={async e => {
         e.preventDefault()
+        if (finding) return
         try {
           const u = new URL(/^https?:\/\//.test(url.trim()) ? url.trim() : `https://${url.trim()}`)
           // new URL() happily accepts "not a url"; a real address has no spaces and a dotted host (or is localhost)
           if (/\s/.test(url.trim()) || !(u.hostname.includes('.') || u.hostname === 'localhost')) throw new Error('bad address')
-          if (/youtube\.com\/(@|c\/|user\/)/.test(u.href)) return notify('YouTube can’t play a channel’s @name link. Open the live stream, press Share, and paste that link.')
-          addItem({ kind: 'web', title: u.hostname, slides: [{ kind: 'web', url: u.href, name: u.hostname }] })
+          setFinding(true)
+          const { url: link, title, no } = await findVideo(u.href)
+          if (no) return notify(no)
+          const name = title ?? (videoLink(link) ? `${videoLink(link)!.site} video` : u.hostname)
+          addItem({ kind: 'web', title: name, slides: [{ kind: 'web', url: link, name }] })
           setUrl('')
-        } catch { notify('That doesn’t look like a web address') }
+        } catch { notify('That doesn’t look like a web address') } finally { setFinding(false) }
       }}>
-        <input className="field" value={url} onChange={e => setUrl(e.target.value)} placeholder={online ? 'youtube.com/watch?v=…' : 'Needs internet'} disabled={!online} aria-label="Web address" />
-        <button className="btn btn--ghost" disabled={!online || !url.trim()}>Add</button>
+        <Icon name="link" size={16} />
+        <input value={url} onChange={e => setUrl(e.target.value)} placeholder={online ? 'Paste a link' : 'Needs internet'} disabled={!online} aria-label="Web address" />
+        <button aria-label={finding ? 'Adding' : 'Add video'} title="Add" className={finding ? 'is-busy' : ''} disabled={!online || !url.trim() || finding}><Icon name={finding ? 'replay' : 'plus'} size={16} /></button>
       </form>
 
-      <h3>Your own text slides</h3>
-      <p className="muted">Blank slides you type yourself, for a welcome, announcements or prayer points.</p>
-      <button className="btn btn--ghost btn--sm" onClick={() => addItem({ kind: 'text', title: 'Text slides', source: '', slides: [{ kind: 'text', text: '' }] })}><Icon name="plus" size={14} /> New text slides</button>
-
-      <h3>Section divider</h3>
-      <p className="muted">A label in the lineup that splits it into parts, like Worship or Sermon. It never shows on the screen.</p>
-      <form className="inline-form" onSubmit={e => { e.preventDefault(); if (section.trim()) { addItem({ kind: 'header', title: section.trim(), slides: [] }); setSection('') } }}>
-        <input className="field" value={section} onChange={e => setSection(e.target.value)} placeholder="e.g. Worship" aria-label="Divider name" />
-        <button className="btn btn--ghost" disabled={!section.trim()}>Add divider</button>
-      </form>
+      <Stream obs={obs} notify={notify} />
     </div>
   )
 }
@@ -947,6 +933,7 @@ function Titles({ addItem, updateItem, hasItem, isLive }: { addItem: AddItem; up
       <div className="chips">
         {TITLE_IDEAS.map(t => <button key={t} type="button" className="chip" onClick={() => { setText(t); put(t, look, layout, true); field.current?.focus() }}>{t}</button>)}
       </div>
+      <button type="button" className="btn btn--ghost btn--sm titles__long" title="Blank slides to type on, for prayer points or notes" onClick={() => addItem({ kind: 'text', title: 'Text slides', source: '', slides: [{ kind: 'text', text: '' }] })}><Icon name="plus" size={14} /> Longer text</button>
       <TitleStyle value={{ ...look, layout }} onChange={({ layout: l, ...rest }) => { setLook(rest); setLayout(l); put(text, rest, l) }} />
     </form>
   )

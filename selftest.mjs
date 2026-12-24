@@ -1,7 +1,22 @@
 // Parser self-check. Run: node selftest.mjs
 import assert from 'node:assert'
 import { readFileSync } from 'node:fs'
-import { makeTitle, TITLE_BG, TITLE_MAX, titlePresets, describeTheme, youtubeEmbed, formatDuration, importSongText, linesToText, lyricsToSlides, maskDuration, parseDuration, seedSongs, songSlides } from './src/data.ts'
+import { cantShow, videoLink } from './src/video.ts'
+import { findLink } from './api.mjs'
+import { nameCameras } from './src/camera.ts'
+import { sortNets } from './api.mjs'
+import { chunks, pack, reader, unpack } from './stream.mjs'
+{ // streaming: what is written can be read back, in any size of pieces, also after 4.6 hours when the time gets longer
+  assert.deepEqual(unpack(pack('connect', 1, { app: 'live2', ok: true }, null)), ['connect', 1, { app: 'live2', ok: true }, null])
+  const got = [], read = reader((type, body) => got.push([type, body.length])), big = Buffer.alloc(10_000, 7)
+  const all = Buffer.concat([chunks(2, 1, 0, 0, Buffer.from([0, 0, 16, 0])), chunks(6, 9, 1, 40, big), chunks(6, 9, 1, 0x1000000, big), chunks(4, 8, 1, 99, big.subarray(0, 5))])
+  for (let i = 0; i < all.length; i += 777) read(all.subarray(i, i + 777))
+  assert.deepEqual(got, [[9, 10_000], [9, 10_000], [8, 5]])
+}
+{ const v4 = address => [{ family: 'IPv4', internal: false, address }]; assert.deepEqual(sortNets({ 'vEthernet (WSL)': v4('172.30.0.1'), 'Ethernet 3': v4('172.20.10.2'), 'Wi-Fi 2': v4('192.168.1.5'), lo: [{ family: 'IPv4', internal: true, address: '127.0.0.1' }] }).map(n => n.ip), ['192.168.1.5', '172.20.10.2', '172.30.0.1']) }
+assert.deepEqual(nameCameras([{ kind: 'videoinput', deviceId: 'a', label: 'HP HD Webcam (04f2:b5d5)' }, { kind: 'audioinput', deviceId: 'b', label: 'Mic' }, { kind: 'videoinput', deviceId: 'c', label: 'USB Video' }, { kind: 'videoinput', deviceId: 'd', label: 'USB Video' }]).map(c => c.name), ['HP HD Webcam', 'USB Video', 'USB Video 2'])
+assert.deepEqual(nameCameras([{ kind: 'videoinput', deviceId: '', label: '' }]), [], 'names are hidden until a camera was allowed')
+import { makeTitle, TITLE_BG, TITLE_MAX, titlePresets, describeTheme, formatDuration, importSongText, linesToText, lyricsToSlides, maskDuration, parseDuration, seedSongs, songSlides } from './src/data.ts'
 import { apiVerses, BOOKS, CHAPTERS, findBooks, parseRef, passage, searchIn } from './src/bible.ts'
 import { importBible } from './src/bibleImport.ts'
 import { findMove, findQuoted, findLoose, findRefs, findSong } from './src/spot.ts'
@@ -100,8 +115,26 @@ assert.equal(describeTheme({ size: 's', color: '#1d1a14', position: 'lower', fon
   assert.equal(p.slides[0].label, 'John 3:16–18 MSG')
   assert.equal(passage(parseRef('john 3'), mv, 'MSG').slides.length, 2)
 }
-assert.match(youtubeEmbed('https://www.youtube.com/live/abcDEF12345?si=x'), /embed\/abcDEF12345/)
-assert.match(youtubeEmbed('https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv'), /live_stream\?channel=UCabcdefghijklmnopqrstuv/)
+{ // Video links: each site's own player, silent at first; what can't be shown says why
+  const src = u => videoLink(u)?.src ?? null
+  for (const u of ['https://www.youtube.com/live/abcDEF12345?si=x', 'https://youtu.be/abcDEF12345?t=4', 'https://m.youtube.com/watch?app=desktop&v=abcDEF12345', 'https://youtube.com/shorts/abcDEF12345']) assert.match(src(u), /youtube\.com\/embed\/abcDEF12345\?.*mute=1.*controls=0/, u)
+  assert.match(src('https://www.facebook.com/church/videos/123456/'), /facebook\.html\?v=https%3A%2F%2Fwww\.facebook\.com/)
+  assert.match(src('https://www.facebook.com/watch/live/?v=123'), /facebook\.html/)
+  assert.equal(src('https://example.com/?v=abcDEF12345'), null)
+  assert.equal(cantShow('https://example.com/page'), null)
+  assert.match(cantShow('https://www.tiktok.com/@a/live'), /YouTube or Facebook/)
+  assert.match(cantShow('https://www.youtube.com/@church'), /press Share/)
+  assert.doesNotThrow(() => cantShow('https://www.facebook.com/church'))
+  // The lookup never leaves the video sites, even when one of them redirects elsewhere
+  const asked = [], hop = to => async u => { asked.push(String(u)); return new Response(null, { status: 302, headers: { location: to } }) }
+  assert.equal(await findLink('https://fb.watch/x/', hop('http://127.0.0.1:80/')), null)
+  assert.equal(await findLink('https://evil.example/facebook.com', hop('https://a.b/')), null)
+  assert.deepEqual(asked, ['https://fb.watch/x/'])
+  const fb = async u => { u = String(u); return u.includes('/share/') ? new Response(null, { status: 302, headers: { location: 'https://web.facebook.com/reel/123/?rdid=x' } }) : new Response(u.includes('/plugins/') ? '<b>Video Unavailable</b>' : '<meta property="og:title" content="3K views &#xb7; 107 reactions | Sunday &amp; Friends | A Page">') }
+  assert.deepEqual(await findLink('https://www.facebook.com/share/v/abc/', fb), { url: 'https://www.facebook.com/reel/123/', title: 'Sunday & Friends', picture: undefined, blocked: true, subtitles: false })
+  assert.equal(videoLink('https://www.facebook.com/share/v/abc/'), null, 'a Share link must be looked up first')
+}
+assert.match(videoLink('https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv').src, /live_stream\?channel=UCabcdefghijklmnopqrstuv/)
 { // Titles: trimmed, capped, one title slide, every look has a background
   const t = makeTitle('  Opening Prayer ', 'calm', 'lower')
   assert.deepEqual([t.kind, t.title, t.themeId, t.slides.length], ['title', 'Opening Prayer', 'plain', 1])

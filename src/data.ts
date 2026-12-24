@@ -53,7 +53,7 @@ export type Settings = {
   logoPosition: LogoPosition
   /** Logo size in percent of the normal size. */
   logoSize?: number
-  /** Show the YouTube player's buttons on the screen. On unless "Hide YouTube controls" is switched on. */
+  /** Show the YouTube player's buttons on the screen. Off unless "Hide YouTube controls" is switched off. */
   videoControls?: boolean
   transition: Transition
   previewFirst: boolean
@@ -322,16 +322,6 @@ Thou in me dwelling, and I with Thee one.`,
 /** Scripture slide labels end in a reference + translation code, e.g. "John 3:16 KJV". */
 export const isScriptureLabel = (label?: string) => !!label && /\d+:\d+(?:–\d+)?\s+\S+$/.test(label)
 export const scriptureSuggestions = ['Psalm 23', 'John 3:16-17', 'Matthew 11:28-30', 'Proverbs 3:5-6', 'Isaiah 40:31', 'Romans 8:28', 'Philippians 4:13', 'Jeremiah 29:11']
-
-export const youtubeEmbed = (url: string, { muted = false, controls = false } = {}) => {
-  // controls=0 alone still lets YouTube show its logo, captions and keyboard UI; these turn those off too.
-  const opts = `&enablejsapi=1${muted ? '&mute=1' : ''}${controls ? '' : '&controls=0&disablekb=1&fs=0&iv_load_policy=3&modestbranding=1&playsinline=1'}`
-  const id = url.match(/(?:youtu\.be\/|v=|embed\/|shorts\/|youtube\.com\/live\/)([\w-]{11})/)?.[1]
-  if (id) return `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0${opts}`
-  // A channel link plays whatever that channel is streaming live right now.
-  const channel = url.match(/youtube\.com\/channel\/(UC[\w-]{22})/)?.[1]
-  return channel ? `https://www.youtube-nocookie.com/embed/live_stream?channel=${channel}&autoplay=1${opts}` : url
-}
 
 // ---------------- Countdown lengths ----------------
 

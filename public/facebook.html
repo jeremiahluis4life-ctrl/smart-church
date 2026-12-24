@@ -1,0 +1,116 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Facebook video</title>
+<style>html{background:#000}html,body{margin:0;height:100%;overflow:hidden}.is-waiting{opacity:0!important}.is-over{visibility:hidden}.fb-video,.fb-video>span,.fb-video iframe{position:absolute!important;inset:0;width:100%!important;height:100%!important}</style>
+<!-- Facebook starts a video by itself only when its own player kit asks. It lives on this page, so the app itself never loads Facebook's code. -->
+<div class="fb-video" data-show-text="false" data-show-captions="false" data-allowfullscreen="false" data-autoplay="true" data-width="auto"></div>
+<script>
+  const link = new URLSearchParams(location.search).get('v') || ''
+  const box = document.querySelector('.fb-video')
+  if (!new URLSearchParams(location.search).has('show')) box.classList.add('is-waiting') // the live screens show a playing video or nothing
+  // Facebook makes a tall reel as wide as it can and lets the bottom fall off. It writes the height it wanted on its frame: that gives the video's shape, and the box takes it.
+  // Its controls, badge and subtitles lie over the video's top and bottom edge at a fixed size. Drawn very large and shrunk they are a thin strip, and the edge is trimmed by that much.
+  // The shape is measured once: while the window changes size that height is still the old one, and a wide video would pass for a tall one.
+  let shape, titles = false, paused = false, dark = false
+  const fit = () => {
+    if (!player) return
+    shape ??= box.clientWidth / parseFloat(box.querySelector('span')?.style.height)
+    const is = shape > 0.2 && shape < 5 ? shape : 16 / 9, trim = 0.035, high = Math.min(innerHeight, innerWidth / is)
+    const place = (el, h, more = '') => { // always the same cut, so the picture never changes size
+      const by = high / h / (1 - 2 * trim)
+      el.style.cssText = `width:${h * is}px!important;height:${h}px!important;right:auto;bottom:auto;transform-origin:0 0;transform:translate(${(innerWidth - h * is * by) / 2}px,${(innerHeight - h * by) / 2}px) scale(${by});clip-path:inset(${trim * 100}%);${more}`
+    }
+    place(box, titles && !paused && !top2 ? 720 : 2880, dark ? 'filter:brightness(5)' : '') // paused, it lays 80% black over the picture: five times brighter undoes that
+    if (top2) place(top2.box, 720, top2.on && !paused ? '' : 'opacity:0')
+  }
+  // Facebook shows subtitles only on a silent video. With the sound on, a second, silent copy lies on top to show them; it keeps to the one that sounds.
+  let top2 = null
+  const captions = () => {
+    if (!titles && top2) { clearInterval(top2.timer); top2.box.parentNode.remove(); top2 = null }
+    if (titles && !top2 && begun && !want.quiet) {
+      const hold = document.createElement('div'), el = hold.appendChild(box.cloneNode(false))
+      el.className = 'fb-video'; el.id = 'captions'; for (const a of ['fb-xfbml-state', 'fb-iframe-plugin-query']) el.removeAttribute(a)
+      const mine = top2 = { box: el, player: null, on: false, near: 0, lag: 0.3, jumped: 0 }
+      document.body.append(hold); fit(); FB.XFBML.parse(hold)
+      mine.timer = setInterval(() => {
+        const p = mine.player
+        if (!p || !want.play || ended) return
+        const at = p.getCurrentPosition() || 0, gap = (player.getCurrentPosition() || 0) - at
+        if (at === mine.at) { mine.near = 0; p.play() }
+        else mine.near = live || Math.abs(gap) < 0.5 ? mine.near + 1 : 0
+        mine.at = at
+        if (!live && Math.abs(gap) >= 0.5 && Date.now() - mine.jumped > 3000) {
+          if (mine.jumped && Math.abs(gap) < 2) mine.lag = Math.max(0, Math.min(2, mine.lag + gap * 0.6)) // learn how long a jump takes here, in part steps or it swings to and fro
+          mine.jumped = Date.now(); p.seek(at + gap + mine.lag)
+        }
+        const on = mine.on ? live || Math.abs(gap) < 1.2 : mine.near > 1
+        if (on !== mine.on) { mine.on = on; fit() }
+      }, 500)
+    }
+    fit()
+  }
+  addEventListener('resize', fit)
+  let again = 0
+  const jump = (at, n = 0) => { player.seek(at + (want.play ? n * 1.5 : 0)); clearTimeout(again); again = setTimeout(() => { if (n < 3 && !ended && Math.abs(player.getCurrentPosition() - at - n * 1.5) > 5) jump(at, n + 1) }, 1500) } // while it is still loading Facebook can drop a jump
+  let player, ended = false, sought = 0, heard = false, blocked = false, begun = false, live = false, tried = 0, want = { play: true, quiet: true }
+  // Silent until it is running: a browser may refuse to start a video with sound.
+  const follow = () => { if (!player) return; want.quiet || !begun ? player.mute() : (player.unmute(), player.setVolume(1)); want.play && !ended ? player.play() : player.pause() }
+  // Its "started playing" event comes too early, so look at whether the time moves. If sound is refused the video stops: carry on silently rather than freeze.
+  const watch = () => {
+    setInterval(() => { // stay on the last picture: past the end Facebook starts over or puts up other videos
+      const of = player.getDuration()
+      if (live || !begun || ended || !want.play || !of || Date.now() - sought < 1500 || of - player.getCurrentPosition() > 0.6) return
+      ended = paused = true; fit(); player.pause(); top2?.player?.pause(); parent.postMessage({ sc: 'at', at: of, of }, location.origin)
+    }, 100)
+    let last = 0, still = 0, stuck = 0, moved = 0
+    setInterval(() => {
+      const t = player.getCurrentPosition() || 0, moving = t !== last
+      last = t
+      if (!want.play || ended) return void (still = stuck = 0)
+      if (moving) {
+        still = stuck = 0; blocked = false
+        if (begun && !want.quiet && Date.now() - tried > 2000) heard = true // sound that has played once is allowed; a stop after that is only loading
+        if (++moved < 2) return // one jump in time isn't playing
+        if (!begun && t > 3) live = true // a recording starts at 0:00, a stream wherever it is now
+        if (!begun) { begun = true; box.classList.remove('is-waiting'); tried = Date.now(); follow(); captions(); parent.postMessage({ sc: 'begun' }, location.origin) }
+        else if (!live) parent.postMessage({ sc: 'at', at: t, of: player.getDuration() }, location.origin)
+        return
+      }
+      if (++stuck > 30 && navigator.onLine) return location.reload() // about 20 s without moving
+      if (++still < 3) return
+      still = 0
+      if (begun && !want.quiet && blocked && !heard) { want.quiet = true; parent.postMessage({ sc: 'refused' }, location.origin) }
+      follow()
+    }, 700)
+  }
+  setInterval(() => { if (!begun && want.play && navigator.onLine) parent.postMessage({ sc: 'stuck' }, location.origin) }, 12000)
+  if (/^https:\/\/([\w-]+\.)?(facebook\.com|fb\.watch)\//.test(link)) {
+    document.querySelector('.fb-video').dataset.href = link
+    window.fbAsyncInit = () => {
+      FB.init({ xfbml: true, version: 'v21.0' })
+      FB.Event.subscribe('xfbml.ready', m => { if (m.type === 'video') {
+        if (m.id === 'captions') { if (top2) { top2.player = m.instance; m.instance.mute(); want.play ? m.instance.play() : m.instance.pause() } return }
+        player = m.instance; fit()
+        player.subscribe('finishedPlaying', () => { if (live || !begun || ended) return; ended = true; for (const b of [box, top2?.box]) b?.classList.add('is-over'); player.pause(); parent.postMessage({ sc: 'at', at: player.getDuration(), of: player.getDuration() }, location.origin) }) // it would start over, or put up other videos
+        player.subscribe('paused', () => { blocked = want.play && !want.quiet && !ended // refused sound pauses it; loading doesn't
+          dark = paused = begun && (!want.play || ended); fit() }); player.subscribe('startedPlaying', () => { dark = paused = false; fit() })
+        follow(); watch(); parent.postMessage({ sc: 'here' }, location.origin) } })
+    }
+    const s = document.createElement('script'); s.src = 'https://connect.facebook.net/en_US/sdk.js'; s.async = true; document.head.append(s)
+  }
+  addEventListener('message', e => {
+    if (e.source !== parent || e.origin !== location.origin || !e.data || typeof e.data.sc !== 'string') return
+    const { sc, at } = e.data
+    if (sc === 'titles') return void (titles = !!at, captions())
+    if (sc === 'seek') {
+      if (ended) { ended = false; for (const b of [box, top2?.box]) b?.classList.remove('is-over') }
+      if (player && begun && !live) { sought = Date.now(); jump(at); follow() } // for a moment it still gives the old place
+      return
+    } // a stream stays at now
+    if (sc === 'play' || sc === 'pause') { want.play = sc === 'play'; if (!want.play && begun) { paused = true; fit() } }
+    else { if (want.quiet && sc !== 'mute') tried = Date.now(); want.quiet = sc === 'mute' }
+    if (top2?.player) want.play && !ended ? top2.player.play() : top2.player.pause()
+    captions()
+    follow()
+  })
+</script>

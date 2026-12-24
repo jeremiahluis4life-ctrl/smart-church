@@ -9,6 +9,22 @@ import { bubble, useBubble } from './bubble'
 import { useProgress } from './store'
 
 /** Segmented control. Used everywhere instead of native selects and sliders. */
+/** A heading whose explanation stays hidden behind a question mark, and floats beside it so nothing moves. */
+export function Asked({ title, open, onOpen, children }: { title: ReactNode; open: boolean; onOpen: (open: boolean) => void; children: ReactNode }) {
+  const id = useId(), box = useRef<HTMLDivElement>(null), btn = useRef<HTMLButtonElement>(null)
+  useEffect(() => { if (box.current!.matches(':popover-open') !== open) box.current!.togglePopover(open) }, [open])
+  const place = () => {
+    const r = btn.current!.getBoundingClientRect(), w = Math.min(320, innerWidth - 24), edge = btn.current!.closest('.panel')?.getBoundingClientRect().right ?? r.right, beside = edge + 14 + w + 12 <= innerWidth, top = beside ? Math.max(12, r.top - 14) : r.bottom + 10
+    Object.assign(box.current!.style, { width: `${w}px`, left: `${beside ? edge + 14 : (innerWidth - w) / 2}px`, top: `${top}px`, maxHeight: `${innerHeight - top - 12}px` })
+  }
+  return (
+    <div className="asked">
+      <h3>{title}<button ref={btn} type="button" className="asked__btn" popoverTarget={id} aria-expanded={open} aria-label="Help" title="Help">?</button></h3>
+      <div ref={box} id={id} popover="auto" className="asked__help" onBeforeToggle={e => { if (e.newState === 'open') place() }} onToggle={e => onOpen(e.newState === 'open')}>{children}</div>
+    </div>
+  )
+}
+
 export function Seg<T extends string | number>({ value, options, onChange, label, full }: {
   value: T
   options: readonly (T | { value: T; label: ReactNode })[]

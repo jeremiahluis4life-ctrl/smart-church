@@ -5,6 +5,7 @@ import '@fontsource-variable/onest'
 import '@fontsource-variable/literata'
 import './index.css'
 import App from './App.tsx'
+import { Broadcast } from './Broadcast'
 import { Lower, Output, Remote, Stage } from './views'
 
 // A hidden window (see .doc-hidden in the CSS) pauses its animations.
@@ -16,7 +17,7 @@ syncHidden()
 for (const type of ['dragover', 'drop'] as const) addEventListener(type, e => { if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'none' } })
 
 const view = new URLSearchParams(location.search).get('view')
-const views = { output: [Output, 'Projector'], stage: [Stage, 'Stage'], lower: [Lower, 'Lower third'], remote: [Remote, 'Remote'] } as const
+const views = { output: [Output, 'Projector'], stage: [Stage, 'Stage'], lower: [Lower, 'Lower third'], remote: [Remote, 'Remote'], stream: [Broadcast, 'Stream'] } as const
 const [View, name] = views[view as keyof typeof views] ?? [App, '']
 document.title = name ? `SMΛT Church · ${name}` : 'SMΛT Church'
 
