@@ -6,6 +6,7 @@ import '@fontsource-variable/literata'
 import './index.css'
 import App from './App.tsx'
 import { Broadcast } from './Broadcast'
+import { openLatest } from './latest'
 import { Lower, Output, Remote, Stage } from './views'
 
 // A hidden window (see .doc-hidden in the CSS) pauses its animations.
@@ -21,4 +22,5 @@ const views = { output: [Output, 'Projector'], stage: [Stage, 'Stage'], lower: [
 const [View, name] = views[view as keyof typeof views] ?? [App, '']
 document.title = name ? `SMΛT Church · ${name}` : 'SMΛT Church'
 
+if (view !== 'stream') void openLatest()
 createRoot(document.getElementById('root')!).render(<StrictMode><View /></StrictMode>)

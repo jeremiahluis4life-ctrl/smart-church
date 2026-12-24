@@ -1597,17 +1597,17 @@ input.service__section:focus { padding-block: 7px; background: var(--panel-2); c
 .switcher { container-type: inline-size; }
 .switcher__list { flex: 1; min-width: 0; display: flex; gap: 14px; padding: 3px 3px 6px; scrollbar-width: thin; }
 .switcher__list.is-row { overflow-x: auto; scroll-snap-type: x proximity; scroll-padding: 3px; }
-.switcher__list.is-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); max-height: 40vh; overflow-y: auto; }
+.switcher__list.is-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, calc(50% - 7px)), 1fr)); max-height: 40vh; overflow-y: auto; }
 .switcher__cam { position: relative; min-width: 0; scroll-snap-align: start; }
-.is-row > .switcher__cam { flex: 0 0 calc((100% - 14px * (var(--fit) - 1)) / var(--fit)); max-width: 260px; } /* always whole pictures, so no button is cut off */
-.switcher__list { --fit: 2; } @container (min-width: 560px) { .switcher__list { --fit: 3; } } @container (min-width: 800px) { .switcher__list { --fit: 4; } } @container (min-width: 1040px) { .switcher__list { --fit: 5; } }
+.is-row > .switcher__cam { flex: 0 0 calc((100% - 14px * (var(--fit) - 1)) / var(--fit)); max-width: 320px; } /* always whole pictures, so no button is cut off */
+.switcher__list { --fit: min(var(--n), 2); } @container (min-width: 760px) { .switcher__list { --fit: min(var(--n), 3); } } @container (min-width: 1040px) { .switcher__list { --fit: min(var(--n), 4); } } @container (min-width: 1320px) { .switcher__list { --fit: min(var(--n), 5); } }
 .switcher__hit { display: grid; gap: 7px; width: 100%; text-align: left; transition: transform 0.2s var(--spring); }
 .switcher__hit:active { transform: scale(0.97); }
-.switcher__hit span { position: relative; aspect-ratio: 16 / 9; display: grid; place-items: center; overflow: hidden; background: #000; color: #aaa; box-shadow: 0 0 0 1px var(--line-2); }
+.switcher__hit span { position: relative; aspect-ratio: 16 / 9; display: grid; place-items: center; overflow: hidden; background: #000; color: #aaa; box-shadow: 0 0 0 2px var(--line-2); }
 .switcher__hit video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .switcher__hit em { font-style: normal; font-size: 12px; padding: 6px; text-align: center; }
 .switcher__hit i { position: absolute; left: 6px; top: 6px; padding: 2px 6px; background: var(--live); color: #fff; font-size: 12px; font-weight: 700; font-style: normal; line-height: 1.3; }
-.switcher__hit b { font-size: 14px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.switcher__hit b { font-size: 16px; font-weight: 750; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .switcher__cam.is-live .switcher__hit span { box-shadow: 0 0 0 3px var(--live); }
 .switcher .thumb__tools { top: 6px; right: 6px; }
 .switcher .thumb__tools button { width: 32px; height: 32px; background: rgb(0 0 0 / 0.78); }

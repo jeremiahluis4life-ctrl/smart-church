@@ -7,6 +7,7 @@ import { hymns } from './hymns'
 import { Library, type AddItem, type ShowScripture, type Tab } from './Library'
 import { useObs } from './obs'
 import { OnAirSign } from './StreamPanel'
+import { useNewer } from './latest'
 import { Switcher } from './Cameras'
 import { Brand } from './Brand'
 import { useBubble } from './bubble'
@@ -68,7 +69,7 @@ export default function App() {
   const screens = useScreens()
   const [presenter, takeOver] = usePresenter()
   const online = useOnline()
-  const obs = useObs()
+  const obs = useObs(), update = useNewer()
   const [libTab, setLibTab] = useSaved<Tab>('libTab', 'songs')
   // Planning: Library + buttons fill a future service instead of the one on screen.
   const [planOn, setPlanOn] = useSaved('planOn', false)
@@ -476,6 +477,7 @@ export default function App() {
         {listener.status !== 'off' && <ListenPanel listener={listener} hidden={!!settings.hideHeard} setHidden={hideHeard => setSettings(s => ({ ...s, hideHeard }))} />}
         <div className="topbar__status">
           {!online && <span className="pill" title="Everything except streaming and online backgrounds keeps working">Offline</span>}
+          {update && <button className="btn btn--alert btn--sm" onClick={update} title="A new version is ready. The page reloads.">Update</button>}
           <OnAirSign notify={notify} onOpen={() => { setLibTab('more'); setPane('library') }} />
           {obs.streaming && <OnAir since={obs.streamSince} />}
           {obs.recording && <span className="pill pill--live">● Rec</span>}

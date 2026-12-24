@@ -29,6 +29,7 @@
   const [host, port, key, to] = location.hash.slice(1).split(':')
   const home = `http://${host}:${port}`, secure = 'getUserMedia' in (navigator.mediaDevices ?? {})
   const near = /^(localhost|127\.0\.0\.1|10(\.\d{1,3}){3}|192\.168(\.\d{1,3}){2}|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2}|169\.254(\.\d{1,3}){2})$/.test(host) && /^\d{2,5}$/.test(port) // only ever a computer on this network
+  const online = host === 'online' && /^[0-9a-f]{16}$/.test(port) && /^[0-9a-f]{24}$/.test(key) // the web version: no computer address, the two find each other with signed notes (see src/phones.ts)
   let id; try { id = localStorage.getItem('sc-phone') } catch { /* private window */ }
   if (!id) { id = crypto.randomUUID?.() ?? String(Math.random()).slice(2); try { localStorage.setItem('sc-phone', id) } catch { /* private window */ } }
   const name = /iPad/.test(navigator.userAgent) ? 'iPad' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android phone' : 'Phone'
@@ -45,16 +46,16 @@
   const awake = async () => { try { lock = await navigator.wakeLock?.request('screen') } catch { /* low battery: the phone decides */ } }
   const ready = async text => { // everything is prepared before the tap: a phone opens the small window only right at a tap
     pc?.close(); offer = null; go.disabled = true
-    const me = pc = new RTCPeerConnection()
+    const me = pc = new RTCPeerConnection(online ? { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] } : undefined)
     const sender = me.addTrack(stream.getVideoTracks()[0], stream)
-    me.createDataChannel('here') // closes the moment this page does, so the computer knows at once
+    me.createDataChannel('here').onclose = () => me === pc && ready('The connection dropped') // closes the moment either page does, so the other knows at once
     const codecs = RTCRtpSender.getCapabilities?.('video')?.codecs ?? [], h264 = codecs.filter(c => /h264/i.test(c.mimeType)), rest = codecs.filter(c => /vp8|rtx/i.test(c.mimeType))
     try { if (h264.length) me.getTransceivers()[0].setCodecPreferences([...h264, ...rest]) } catch { /* its own order is fine */ } // the phone's chip does this one, so it stays cool
     me.onconnectionstatechange = () => {
       if (me !== pc) return
       if (me.connectionState === 'connected') {
         const p = sender.getParameters(); if (p.encodings?.[0]) { p.encodings[0].maxBitrate = 8e6; p.degradationPreference = 'maintain-resolution'; sender.setParameters(p).catch(() => {}) }
-        linking = false; go.hidden = true; tell('Connected. Keep this page open')
+        linking = false; tries = 0; go.hidden = true; tell('Connected. Keep this page open')
       }
       if (me.connectionState === 'disconnected') tell('Weak connection…')
       if (me.connectionState === 'failed') ready('The connection dropped')
@@ -64,6 +65,27 @@
     if (me !== pc) return
     offer = btoa(JSON.stringify({ id, name, sdp: me.localDescription.sdp }))
     linking = false; go.hidden = false; go.disabled = false; go.textContent = 'Connect'; tell(text)
+    if (online && tries++ < 3) link()
+  }
+  let tries = 0, line
+  const hex = b => [...b].map(x => x.toString(16).padStart(2, '0')).join(''), bytes = s => new TextEncoder().encode(s)
+  const sign = async (...parts) => hex(new Uint8Array(await crypto.subtle.sign('HMAC', await crypto.subtle.importKey('raw', bytes(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), bytes(JSON.stringify(parts)))))
+  const link = async () => { // the web version: send the note, wait for the answer
+    const me = pc, random = () => hex(crypto.getRandomValues(new Uint8Array(16))), n = random(), sdp = me.localDescription.sdp
+    const over = why => { if (me === pc && linking && me.signalingState === 'have-local-offer') { line?.close(); ready(why) } }
+    linking = true; go.hidden = true; tell('Connecting…')
+    line?.close()
+    const ws = line = new WebSocket(`wss://0.peerjs.com/peerjs?key=peerjs&id=${random()}&token=${random()}&version=1.5.4`)
+    ws.onerror = () => over('No connection. Check the internet on this phone, then tap Connect')
+    ws.onmessage = async e => {
+      try {
+        const { type, payload: o } = JSON.parse(e.data)
+        if (type === 'OPEN') ws.send(JSON.stringify({ type: 'OFFER', dst: port, payload: { type: 'media', connectionId: n, sdp: { type: 'offer', sdp }, metadata: { id, name, sign: await sign('offer', n, id, name, sdp) } } }))
+        if (type !== 'ANSWER' || me !== pc || o.connectionId !== n || o.metadata.sign !== await sign('answer', n, o.sdp.sdp)) return
+        ws.close(); await me.setRemoteDescription({ type: 'answer', sdp: o.sdp.sdp })
+      } catch { /* not from the computer that showed this code */ }
+    }
+    setTimeout(over, 12000, 'The computer didn’t answer. Keep SMΛT Church open there, then tap Connect')
   }
   go.onclick = async () => {
     if (!stream) {
@@ -73,6 +95,7 @@
       return ready('Point it, then connect')
     }
     if (!offer) return
+    if (online) return link()
     linking = true; tell('Connecting…')
     if (!window.open(`${home}/api/phone?k=${encodeURIComponent(key)}&w=${encodeURIComponent(to)}#${offer}`, 'sc-link')) { linking = false; tell('Allow pop-ups for this page, then tap Connect again') }
   }
@@ -86,9 +109,9 @@
     if (document.hidden || !stream) return
     awake()
     if (stream.getVideoTracks()[0].readyState === 'ended') camera().catch(() => tell('The camera stopped. Reload this page'))
-    if (linking) setTimeout(() => { if (linking && pc.signalingState === 'have-local-offer') ready('It didn’t connect. Try again') }, 2500)
+    if (linking && !online) setTimeout(() => { if (linking && pc.signalingState === 'have-local-offer') ready('It didn’t connect. Try again') }, 2500)
   })
   addEventListener('pagehide', () => pc?.close())
-  if (!secure || !near || !key || !to) { go.hidden = true; tell('Scan the code in SMΛT Church again') }
+  if (!secure || !(online || (near && key && to))) { go.hidden = true; tell('Scan the code in SMΛT Church again') }
 </script>
 </html>

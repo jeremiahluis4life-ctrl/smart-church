@@ -5,10 +5,10 @@ import { codeDust } from './code'
 import { type Camera, dropCamera, findCameras, hideCameras, restoreCameras, useFound } from './camera'
 import type { ServiceItem } from './data'
 import { Icon, type IconName } from './icons'
-import { dropPhone, isPhone, onPhones, phones, windowId } from './phones'
+import { dropPhone, isPhone, listenOnline, onPhones, phones, windowId } from './phones'
 import { ask } from './plan'
 import { Tag } from './Plans'
-import { useCamera, useSaved } from './store'
+import { useCamera, useOnline, useSaved } from './store'
 import { Asked, Seg } from './ui'
 
 const WAYS: Record<string, { chain: [IconName, string][]; steps: string[]; tip?: string }> = {
@@ -32,6 +32,19 @@ function Code({ code, pattern }: { code: QrCodeGenerateResult; pattern: number }
   return <canvas ref={box} className="cam__code" role="img" aria-label="Code to scan with the phone" onClick={() => dust.current?.again()} />
 }
 
+/** The same in the online version, where phone and computer find each other over the internet. */
+function OnlineCode() {
+  const online = useOnline()
+  const code = useMemo(() => encode(`${new URL('phone.html', location.href).href}#online:${listenOnline()}`, { border: 0, ecc: 'M' }), [])
+  if (!online) return <p>Connect to the internet and the code shows up.</p>
+  return (
+    <>
+      <Code code={code} pattern={0} />
+      <ol><li>Join the phone to the same Wi-Fi as this computer.</li><li>Scan the code with the phone’s camera.</li><li>Tap Allow camera. It connects by itself.</li></ol>
+    </>
+  )
+}
+
 /** The code a phone scans to become a camera, over the Wi-Fi or over its own cable. */
 function PhoneCode() {
   const [info, setInfo] = useState<Info | null | undefined>()
@@ -46,7 +59,7 @@ function PhoneCode() {
   const nets = info?.nets ?? [], cable = nets.filter(n => !/wi-?fi|wlan|wireless|vEthernet|WSL|VirtualBox|VMware|Hyper-V/i.test(n.name)).sort((a, b) => Number(/^(172\.20\.10|192\.168\.42)\./.test(b.ip)) - Number(/^(172\.20\.10|192\.168\.42)\./.test(a.ip)) || Number(b.name.match(/\d+$/)?.[0] ?? 0) - Number(a.name.match(/\d+$/)?.[0] ?? 0))
   const list = by === 'Wi-Fi' ? nets : cable, net = list[skip % (list.length || 1)]
   const code = useMemo(() => net && info && encode(`${location.search.includes('phonetest') ? location.origin + '/phone.html' : PAGE}#${net.ip}:${info.port}:${info.key}:${windowId()}`, { border: 0, ecc: 'M' }), [net, info])
-  if (info === null) return <p>Phone cameras work in the SMΛT Church app on a computer, not in the online version.</p>
+  if (info === null) return <OnlineCode />
   return (
     <>
       <Seg full label="How the phone connects" value={by} options={['Wi-Fi', 'Cable']} onChange={v => { setBy(v); setSkip(0) }} />
@@ -116,7 +129,7 @@ export function Switcher({ liveId, onShow }: { liveId?: string; onShow: (cam: Ca
   const show = (c: Camera) => { if (ask('camera')) onShow(c) }
   return (
     <div className="switcher" role="group" aria-label="Cameras">
-      <div className={`switcher__list is-${view}`} onWheel={e => { if (view === 'row' && !e.deltaX) e.currentTarget.scrollLeft += e.deltaY }}>
+      <div className={`switcher__list is-${view}`} style={{ '--n': all.length } as React.CSSProperties} onWheel={e => { if (view === 'row' && !e.deltaX) e.currentTarget.scrollLeft += e.deltaY }}>
         {all.map(c => <CameraTile key={c.id} cam={c} live={liveId === c.id} onShow={() => show(c)} onLarge={() => setLarge(c.id)} onRemove={() => (isPhone(c.id) ? dropPhone(c.id) : dropCamera(c.id))} />)}
       </div>
       <div className="switcher__side">

@@ -3,7 +3,10 @@ export type Phone = { id: string; name: string; on: boolean; stream: MediaStream
 type Home = Window & { scPhones?: Map<string, Phone> }
 
 const mine = new Map<string, Phone>()
-if (!new URLSearchParams(location.search).has('view')) (window as Home).scPhones = mine
+if (!new URLSearchParams(location.search).has('view')) {
+  (window as Home).scPhones = mine
+  addEventListener('pagehide', () => mine.forEach(p => p.pc.close())) // a reload: the phone hears it at once and joins again
+}
 const home = (): Home => { try { return (opener as Home | null)?.scPhones ? opener as Home : window } catch { return window } }
 
 /** This window's name for the phones' code, so another open SMΛT Church window doesn't take the phone. It stays the same over a reload. */
@@ -27,9 +30,39 @@ export function withAddresses(sdp: string, ips: string[]) {
   return sdp.split('\r\n').flatMap(l => (/^a=candidate:.* [\w-]+\.local /.test(l) ? [...ips.map(ip => l.replace(/ [\w-]+\.local /, ` ${ip} `)), l] : [l])).join('\r\n')
 }
 
-export async function takePhone(o: { n: number; w: string; id: string; name: string; sdp: string }) {
-  if (o.w !== windowId()) return
-  const say = () => dispatchEvent(new Event('sc-phones')), pc = new RTCPeerConnection(), old = mine.get(o.id)
+// The online version has no server of its own to introduce the phone. The two swap one note each through PeerJS, a free public service made for this.
+// Each note is signed with a key that is only in the code on the screen, after the #, so nobody without the code can join. The picture itself goes straight from phone to computer.
+// shortcut: a free public service without a promise, move to our own server once there is one. public/phone.html has the other half.
+const STUN = [{ urls: 'stun:stun.l.google.com:19302' }]
+const hex = (b: Uint8Array) => [...b].map(x => x.toString(16).padStart(2, '0')).join('')
+const signer = (k: string) => crypto.subtle.importKey('raw', new TextEncoder().encode(k), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+const sign = async (k: string, ...parts: string[]) => hex(new Uint8Array(await crypto.subtle.sign('HMAC', await signer(k), new TextEncoder().encode(JSON.stringify(parts)))))
+let line: WebSocket | undefined
+/** Listens for phones in the online version. Returns what goes in the code; the same over a reload, so a phone can come back. */
+export function listenOnline() {
+  const random = (n: number) => hex(crypto.getRandomValues(new Uint8Array(n)))
+  const saved = sessionStorage.getItem('sc-online') ?? [random(8), random(12), random(8)].join(':')
+  sessionStorage.setItem('sc-online', saved)
+  const [name, key, pass] = saved.split(':')
+  if (!line) {
+    const ws = line = new WebSocket(`wss://0.peerjs.com/peerjs?key=peerjs&id=${name}&token=${pass}&version=1.5.4`)
+    const beat = setInterval(() => ws.readyState === 1 && ws.send('{"type":"HEARTBEAT"}'), 5000)
+    ws.onclose = () => { clearInterval(beat); line = undefined; setTimeout(listenOnline, 3000) }
+    ws.onmessage = async e => {
+      try {
+        const { type, src, payload: o } = JSON.parse(e.data)
+        if (type !== 'OFFER' || o.metadata.sign !== await sign(key, 'offer', o.connectionId, o.metadata.id, o.metadata.name, o.sdp.sdp)) return // not from a phone that scanned this code
+        await takePhone({ n: 0, w: '', id: o.metadata.id.slice(0, 64), name: o.metadata.name.slice(0, 40), sdp: o.sdp.sdp }, async sdp => ws.send(JSON.stringify({ type: 'ANSWER', dst: src, payload: { type: 'media', connectionId: o.connectionId, sdp: { type: 'answer', sdp }, metadata: { sign: await sign(key, 'answer', o.connectionId, sdp) } } })))
+      } catch { /* not a phone's note */ }
+    }
+  }
+  return `${name}:${key}`
+}
+if (typeof sessionStorage !== 'undefined' && !new URLSearchParams(location.search).has('view') && sessionStorage.getItem('sc-online')) listenOnline()
+
+export async function takePhone(o: { n: number; w: string; id: string; name: string; sdp: string }, reply?: (sdp: string) => Promise<unknown>) {
+  if (!reply && o.w !== windowId()) return
+  const say = () => dispatchEvent(new Event('sc-phones')), pc = new RTCPeerConnection(reply && { iceServers: STUN }), old = mine.get(o.id)
   const taken = [...mine.values()].filter(p => p.id !== o.id).map(p => p.name)
   let name = old?.name ?? o.name
   for (let i = 2; taken.includes(name); i++) name = `${o.name} ${i}`
@@ -49,6 +82,7 @@ export async function takePhone(o: { n: number; w: string; id: string; name: str
     await pc.setRemoteDescription({ type: 'offer', sdp: o.sdp })
     await pc.setLocalDescription(await pc.createAnswer())
     await Promise.race([new Promise<void>(r => { pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') r() }; if (pc.iceGatheringState === 'complete') r() }), new Promise(r => setTimeout(r, 1500))])
+    if (reply) return void await reply(pc.localDescription!.sdp)
     const { nets } = await fetch('/api/info').then(r => r.json()) as { nets: { ip: string }[] }
     await fetch('/api/phone/answer', { method: 'POST', body: JSON.stringify({ n: o.n, sdp: withAddresses(pc.localDescription!.sdp, nets.map(x => x.ip)) }) })
   } catch { pc.close(); mine.delete(o.id); say() }
