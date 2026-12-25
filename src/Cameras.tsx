@@ -5,7 +5,7 @@ import { codeDust } from './code'
 import { type Camera, dropCamera, findCameras, hideCameras, restoreCameras, useFound } from './camera'
 import type { ServiceItem } from './data'
 import { Icon, type IconName } from './icons'
-import { dropPhone, isPhone, listenOnline, onPhones, phones, windowId } from './phones'
+import { dropPhone, isPhone, listenBoth, listenOnline, onPhones, phones, windowId } from './phones'
 import { ask } from './plan'
 import { Tag } from './Plans'
 import { useCamera, useOnline, useSaved } from './store'
@@ -58,14 +58,16 @@ function PhoneCode() {
   }, [])
   const nets = info?.nets ?? [], cable = nets.filter(n => !/wi-?fi|wlan|wireless|vEthernet|WSL|VirtualBox|VMware|Hyper-V/i.test(n.name)).sort((a, b) => Number(/^(172\.20\.10|192\.168\.42)\./.test(b.ip)) - Number(/^(172\.20\.10|192\.168\.42)\./.test(a.ip)) || Number(b.name.match(/\d+$/)?.[0] ?? 0) - Number(a.name.match(/\d+$/)?.[0] ?? 0))
   const list = by === 'Wi-Fi' ? nets : cable, net = list[skip % (list.length || 1)]
-  const code = useMemo(() => net && info && encode(`${location.search.includes('phonetest') ? location.origin + '/phone.html' : PAGE}#${net.ip}:${info.port}:${info.key}:${windowId()}`, { border: 0, ecc: 'M' }), [net, info])
+  const code = useMemo(() => net && info && encode(`${location.search.includes('phonetest') ? location.origin + '/phone.html' : PAGE}#${net.ip}:${info.port}:${info.key}:${windowId()}:1`, { border: 0, ecc: 'M' }), [net, info])
+  const key = info?.key
+  useEffect(() => { if (key) listenBoth(key) }, [key])
   if (info === null) return <OnlineCode />
   return (
     <>
       <Seg full label="How the phone connects" value={by} options={['Wi-Fi', 'Cable']} onChange={v => { setBy(v); setSkip(0) }} />
       {code ? <Code code={code} pattern={skip} />
         : info && <p>{by === 'Wi-Fi' ? 'This computer isn’t on a network yet. Join the church Wi-Fi and the code shows up.' : 'Waiting for the phone’s cable…'}</p>}
-      {by === 'Wi-Fi' ? <ol><li>Join the phone to the same Wi-Fi as this computer.</li><li>Scan the code with the phone’s camera.</li><li>Tap Allow camera, then Connect.</li></ol>
+      {by === 'Wi-Fi' ? <ol><li>Join the phone to the same Wi-Fi as this computer.</li><li>Scan the code with the phone’s camera.</li><li>Tap Allow camera. It connects by itself. If a Connect button shows, tap it.</li></ol>
         : <ol><li>Plug the phone into this computer.</li><li>On Android 14 or newer, tap the USB message on the phone and pick Webcam. That’s all, no code needed.</li><li>If there’s no Webcam choice, turn on USB tethering (on iPhone, Personal Hotspot), then scan the code.</li></ol>}
       {list.length > 1 && <button type="button" className="btn btn--ghost btn--sm cam__find" onClick={() => setSkip(skip + 1)}>Didn’t connect? Try another code</button>}
     </>

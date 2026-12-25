@@ -30,7 +30,7 @@ export function withAddresses(sdp: string, ips: string[]) {
   return sdp.split('\r\n').flatMap(l => (/^a=candidate:.* [\w-]+\.local /.test(l) ? [...ips.map(ip => l.replace(/ [\w-]+\.local /, ` ${ip} `)), l] : [l])).join('\r\n')
 }
 
-// The online version has no server of its own to introduce the phone. The two swap one note each through PeerJS, a free public service made for this.
+// Over the internet, with no server of ours to introduce the phone (and no extra window on the phone), the two swap one note each through PeerJS, a free public service made for this.
 // Each note is signed with a key that is only in the code on the screen, after the #, so nobody without the code can join. The picture itself goes straight from phone to computer.
 // shortcut: a free public service without a promise, move to our own server once there is one. public/phone.html has the other half.
 const STUN = [{ urls: 'stun:stun.l.google.com:19302' }]
@@ -38,7 +38,7 @@ const hex = (b: Uint8Array) => [...b].map(x => x.toString(16).padStart(2, '0')).
 const signer = (k: string) => crypto.subtle.importKey('raw', new TextEncoder().encode(k), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
 const sign = async (k: string, ...parts: string[]) => hex(new Uint8Array(await crypto.subtle.sign('HMAC', await signer(k), new TextEncoder().encode(JSON.stringify(parts)))))
 let line: WebSocket | undefined
-/** Listens for phones in the online version. Returns what goes in the code; the same over a reload, so a phone can come back. */
+/** Listens for phones over the internet. Returns what goes in the code; the same over a reload, so a phone can come back. */
 export function listenOnline() {
   const random = (n: number) => hex(crypto.getRandomValues(new Uint8Array(n)))
   const saved = sessionStorage.getItem('sc-online') ?? [random(8), random(12), random(8)].join(':')
@@ -57,6 +57,12 @@ export function listenOnline() {
     }
   }
   return `${name}:${key}`
+}
+/** The Windows app: the same, with names worked out from its own code, so the code stays short enough to scan easily. */
+export async function listenBoth(key: string) {
+  const h = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${key}:${windowId()}`)))), saved = [h.slice(0, 16), h.slice(16, 40), h.slice(40, 56)].join(':')
+  if (sessionStorage.getItem('sc-online') !== saved) { sessionStorage.setItem('sc-online', saved); line?.close() } // the app was restarted: listen under the new name
+  listenOnline()
 }
 if (typeof sessionStorage !== 'undefined' && !new URLSearchParams(location.search).has('view') && sessionStorage.getItem('sc-online')) listenOnline()
 
@@ -82,8 +88,8 @@ export async function takePhone(o: { n: number; w: string; id: string; name: str
     await pc.setRemoteDescription({ type: 'offer', sdp: o.sdp })
     await pc.setLocalDescription(await pc.createAnswer())
     await Promise.race([new Promise<void>(r => { pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') r() }; if (pc.iceGatheringState === 'complete') r() }), new Promise(r => setTimeout(r, 1500))])
-    if (reply) return void await reply(pc.localDescription!.sdp)
-    const { nets } = await fetch('/api/info').then(r => r.json()) as { nets: { ip: string }[] }
-    await fetch('/api/phone/answer', { method: 'POST', body: JSON.stringify({ n: o.n, sdp: withAddresses(pc.localDescription!.sdp, nets.map(x => x.ip)) }) })
+    const nets: { ip: string }[] = await fetch('/api/info').then(r => r.json()).then(i => i.nets, () => []) // the website has no server: nothing to add
+    const sdp = withAddresses(pc.localDescription!.sdp, nets.map(x => x.ip))
+    await (reply ? reply(sdp) : fetch('/api/phone/answer', { method: 'POST', body: JSON.stringify({ n: o.n, sdp }) }))
   } catch { pc.close(); mine.delete(o.id); say() }
 }

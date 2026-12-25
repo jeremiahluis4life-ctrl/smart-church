@@ -7,46 +7,148 @@
 <title>SMΛT Church camera</title>
 <!-- A phone as a camera. Phones give the camera only to a secure page, so this one comes from the website; the picture goes straight to the computer over the church's own network. -->
 <style>
+  @font-face{font-family:Onest;src:url(onest.woff2) format('woff2');font-weight:100 900;font-display:swap}
   *{box-sizing:border-box}
-  html,body{margin:0;height:100%;background:#000;color:#f5f5f7;font:16px/1.4 system-ui,-apple-system,sans-serif;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
-  body{display:grid;height:100dvh;overflow:hidden}
-  video,main{grid-area:1/1}
-  video{width:100%;height:100%;object-fit:contain;min-height:0}
-  main{position:relative;z-index:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:14px;padding:20px max(20px,env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));text-align:center}
-  body:not(.is-on) main{justify-content:center}
-  p{margin:0;max-width:30ch;text-wrap:balance}
-  .is-on p{padding:7px 14px;border-radius:99px;background:rgb(0 0 0/.6)}
-  div{display:flex;gap:10px}
-  button{height:52px;padding:0 26px;border:0;border-radius:99px;background:#fff;color:#000;font:600 16px/1 inherit;font-family:inherit;touch-action:manipulation;transition:transform .15s}
-  button:active{transform:scale(.96)}
-  button.plain{background:#2c2c2e;color:#fff}
+  html,body{margin:0;height:100%;background:#000;color:#fff;font:500 14px/1.4 Onest,system-ui,sans-serif;overscroll-behavior:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+  body{--spring:cubic-bezier(.34,1.4,.64,1);--edge:max(16px,env(safe-area-inset-left),env(safe-area-inset-right));position:fixed;inset:0;touch-action:none;height:auto;overflow:hidden}
+  html{overflow:hidden}
+  video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+  button{position:relative;padding:0;border:0;background:none;color:inherit;font:inherit;touch-action:none}
+  svg{display:block;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+  /* glass with a fine rim that catches the light; no blur, which would warm up a phone over a moving picture */
+  #tag,#zoom,.round i{position:relative;background:rgb(16 16 18/.72)}
+  :is(#tag,#zoom,.round i)::after{content:'';position:absolute;inset:0;padding:1px;border-radius:inherit;background:linear-gradient(135deg,rgb(255 255 255/.7),rgb(255 255 255/.14) 32%,rgb(255 255 255/.1) 68%,rgb(255 255 255/.45));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}
+
+  #tag{position:absolute;z-index:3;top:calc(14px + env(safe-area-inset-top));left:50%;translate:-50%;display:flex;align-items:center;gap:7px;height:30px;padding:0 13px 0 11px;border-radius:99px;font-size:13px;font-weight:600;white-space:nowrap}
+  #tag::before{content:'';width:8px;height:8px;border-radius:50%;background:#ffd60a}
+  #tag.is-on::before{background:#ff453a;animation:beat 2.4s ease-in-out infinite}
+  #tag:not(.is-on)::before{animation:beat 1s ease-in-out infinite}
+  @keyframes beat{50%{opacity:.35}}
+
+  #card{position:absolute;z-index:2;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:80px var(--edge);text-align:center;pointer-events:none}
+  #card svg{width:44px;height:44px}
+  #note{margin:0;max-width:26ch;font-size:16px;text-wrap:balance}
+  .is-on #card{justify-content:flex-end;gap:12px;padding-bottom:calc(190px + env(safe-area-inset-bottom))}
+  .is-on #card svg{display:none}
+  .is-on #note{max-width:32ch;padding:10px 16px;border-radius:18px;background:rgb(16 16 18/.86);font-size:14px}
+  #go{height:46px;padding:0 24px;border-radius:99px;background:linear-gradient(#fff,#dcdce0);color:#000;font-size:16px;font-weight:600;box-shadow:inset 0 1px #fff,inset 0 -2px 3px rgb(0 0 0/.16);pointer-events:auto;transition:transform .3s var(--spring)}
+  #go:active{transform:scale(.95)}
+  #go:disabled{opacity:.5}
+
+  #tools{position:absolute;z-index:3;inset:auto 0 0;display:flex;flex-direction:column;align-items:center;gap:16px;padding:44px var(--edge) calc(18px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgb(0 0 0/.55))}
+  #zoom{--i:0;display:flex;padding:4px;border-radius:99px}
+  #zoom::before{content:'';position:absolute;top:4px;left:4px;width:44px;height:36px;border-radius:99px;background:#fff;transform:translateX(calc(var(--i)*44px));transition:transform .4s var(--spring)}
+  #zoom button{width:44px;height:36px;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;transition:color .2s}
+  #zoom button::before{content:'';position:absolute;inset:-6px 0}
+  #zoom [aria-pressed=true]{color:#000}
+  #keys{display:grid;grid-template-columns:repeat(3,76px);justify-content:center}
+  .round{display:grid;justify-items:center;align-content:center;gap:6px;font-size:11px;font-weight:550;text-shadow:0 1px 3px #000}
+  .round i{display:grid;place-items:center;width:50px;height:50px;border-radius:50%;box-shadow:inset 0 1px 1px rgb(255 255 255/.12),inset 0 -3px 5px rgb(0 0 0/.35);transition:transform .3s var(--spring)}
+  .round:active i{transform:scale(.92)}
+  .round svg{width:22px;height:22px}
+  #wide[hidden]{display:grid!important;visibility:hidden} /* keeps its place, so the lock never moves */
+
+  /* Locked: only the lock is left, and it needs a short hold */
+  #zoom,#turn,#wide,#tools{transition:opacity .25s,background-color .25s,visibility .25s,transform .35s var(--spring)}
+  #lock .open,.is-locked #lock .shut{display:none}
+  .is-locked #lock .open{display:block}
+  .is-locked #tools{background:none;pointer-events:none}
+  .is-locked #lock{pointer-events:auto}
+  .is-locked :is(#zoom,#turn,#wide){opacity:0;visibility:hidden;transform:scale(.9)}
+  #ring{position:absolute;inset:-4px;width:58px;height:58px;stroke-width:3;stroke-linecap:butt;transform:rotate(-90deg);stroke-dasharray:1 2;stroke-dashoffset:1.02;transition:stroke-dashoffset .2s ease-out}
+  .is-locked #lock:active #ring{stroke-dashoffset:0;transition:stroke-dashoffset .6s linear}
+
+  @media (orientation:landscape){ /* held sideways: everything moves under the right thumb and leaves the picture clear */
+    #tag{left:var(--edge);translate:none}
+    #tools{inset:0 0 0 auto;flex-direction:row-reverse;gap:14px;padding:12px max(14px,env(safe-area-inset-right)) 12px 40px;background:linear-gradient(90deg,transparent,rgb(0 0 0/.55))}
+    #zoom{flex-direction:column-reverse}
+    #zoom::before{top:auto;bottom:4px;height:40px;transform:translateY(calc(var(--i)*-40px))}
+    #zoom button{height:40px}
+    #zoom button::before{inset:0 -8px}
+    #keys{grid-template-columns:66px;grid-auto-rows:84px;align-content:center}
+    .is-on #card{padding-bottom:24px}
+  }
+  @media (prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition-duration:.01s!important}.is-locked #lock:active #ring{transition-duration:.6s!important}}
   [hidden]{display:none!important}
 </style>
 <video playsinline muted autoplay></video>
-<main><p role="status">Use this phone as a camera</p><div><button id="go">Allow camera</button><button id="turn" class="plain" hidden>Turn camera</button></div></main>
+<div role="status"><span id="tag" hidden></span></div>
+<main id="card">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v5M9.5 4.5h5M4 21V11l8-4 8 4v10M10 21v-4a2 2 0 0 1 4 0v4"/></svg>
+  <p id="note" role="status">Use this phone as a camera</p>
+  <button id="go">Allow camera</button>
+</main>
+<div id="tools" hidden>
+  <div id="zoom" role="group" aria-label="Zoom" hidden></div>
+  <div id="keys">
+    <button id="turn" class="round"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4L4 9M4 4.5V9h4.5M4 13a8 8 0 0 0 14.3 4l1.7-2M20 19.5V15h-4.5"/></svg></i><span>Flip</span></button>
+    <button id="lock" class="round"><i><svg id="ring" viewBox="0 0 58 58" aria-hidden="true"><circle cx="29" cy="29" r="27" pathLength="1"/></svg><svg class="shut" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9.5" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 7.7-1.5"/></svg><svg class="open" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9.5" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></i><span>Lock</span></button>
+    <button id="wide" class="round" hidden><i><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="10" rx="2.5"/><path d="M7 7.5A6.5 6.5 0 0 1 17.5 4.5M18 1.5v3.5h-3.5"/></svg></i><span>Landscape</span></button>
+  </div>
+</div>
 <script>
-  const $ = s => document.querySelector(s), video = $('video'), go = $('#go'), turn = $('#turn'), tell = t => { $('p').textContent = t }
-  const [host, port, key, to] = location.hash.slice(1).split(':')
+  const $ = s => document.querySelector(s), video = $('video'), go = $('#go'), turn = $('#turn'), wide = $('#wide'), lock = $('#lock')
+  // The tag at the top says how it's going; the note is only for something the person has to do.
+  const note = t => { $('#note').textContent = t; $('#note').hidden = !t }
+  const tag = t => { $('#tag').textContent = t; $('#tag').hidden = !t; $('#tag').classList.toggle('is-on', t === 'Connected') }
+  const tell = t => { tag(''); note(t) }, state = t => { tag(t); note('') }
+  let hinted; const hint = t => { note(t); clearTimeout(hinted); hinted = setTimeout(() => $('#note').textContent === t && note(''), 5000) }
+  const [host, port, key, to, both] = location.hash.slice(1).split(':')
   const home = `http://${host}:${port}`, secure = 'getUserMedia' in (navigator.mediaDevices ?? {})
   const near = /^(localhost|127\.0\.0\.1|10(\.\d{1,3}){3}|192\.168(\.\d{1,3}){2}|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2}|169\.254(\.\d{1,3}){2})$/.test(host) && /^\d{2,5}$/.test(port) // only ever a computer on this network
   const online = host === 'online' && /^[0-9a-f]{16}$/.test(port) && /^[0-9a-f]{24}$/.test(key) // the web version: no computer address, the two find each other with signed notes (see src/phones.ts)
+  let relay = online ? [port, key] : null // the Windows app's code can have both ways in (it ends in 1): over the internet, and straight to the computer
   let id; try { id = localStorage.getItem('sc-phone') } catch { /* private window */ }
   if (!id) { id = crypto.randomUUID?.() ?? String(Math.random()).slice(2); try { localStorage.setItem('sc-phone', id) } catch { /* private window */ } }
   const name = /iPad/.test(navigator.userAgent) ? 'iPad' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android phone' : 'Phone'
-  let stream, pc, face = 'environment', lock, offer, linking = false
+  let stream, pc, face = 'environment', awakeLock, offer, linking = false, joined = false, win = null
 
   const camera = async () => {
     stream?.getTracks().forEach(t => t.stop()) // a phone opens one camera at a time
-    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: face }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } })
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: face }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 }, zoom: true } })
     video.srcObject = stream
     video.style.transform = face === 'user' ? 'scaleX(-1)' : ''
     const track = stream.getVideoTracks()[0]; track.contentHint = 'motion'
     await pc?.getSenders()[0]?.replaceTrack(track)
+    zoomable(track)
   }
-  const awake = async () => { try { lock = await navigator.wakeLock?.request('screen') } catch { /* low battery: the phone decides */ } }
+  // Zoom moves the phone's real camera, so the computer and the projector see the same. Not every camera can (often not the front one): then the buttons stay away.
+  let zoom = 1, lens = null, busy = false
+  const zoomable = track => {
+    const c = track.getCapabilities?.().zoom, one = track.getSettings?.().zoom || 1 // what this phone calls 1×
+    lens = c?.max > c?.min ? { track, one, min: c.min / one, max: c.max / one } : null
+    const steps = lens ? [lens.min < .95 ? lens.min : 0, 1, 2, 5].filter(z => z && z <= lens.max) : []
+    $('#zoom').hidden = steps.length < 2
+    $('#zoom').replaceChildren(...steps.map(z => { const b = document.createElement('button'); b.value = z; b.onclick = () => zoomTo(z); return b }))
+    if (lens) zoomTo(zoom)
+  }
+  const zoomTo = async z => {
+    if (!lens) return
+    zoom = Math.min(lens.max, Math.max(lens.min, z))
+    const all = [...$('#zoom').children], at = all.filter(b => +b.value <= zoom + .01).at(-1) ?? all[0]
+    all.forEach(b => { const now = b === at, n = Math.round((now ? zoom : +b.value) * 10) / 10; b.textContent = n + '×'; b.setAttribute('aria-pressed', now); if (now) $('#zoom').style.setProperty('--i', all.indexOf(b)) })
+    if (busy) return
+    busy = true
+    for (let done; done !== zoom && lens;) { done = zoom; try { await lens.track.applyConstraints({ advanced: [{ zoom: done * lens.one }] }) } catch { break } } // a fast pinch: only the newest step counts
+    busy = false
+  }
+  // Locked, a hand on the phone changes nothing. A short hold opens it again; a keyboard or screen reader opens it at once.
+  let holding
+  const locked = on => { document.body.classList.toggle('is-locked', on); $('#lock span').textContent = on ? 'Hold to open' : 'Lock' }
+  lock.onclick = e => { if (!document.body.classList.contains('is-locked')) { if (!lock.opened) locked(true) } else if (!e.detail) locked(false); lock.opened = false }
+  lock.onpointerdown = () => { lock.opened = false; if (document.body.classList.contains('is-locked')) holding = setTimeout(() => { locked(false); lock.opened = true; navigator.vibrate?.(15) }, 600) }
+  lock.onpointerup = lock.onpointercancel = lock.onpointerleave = () => clearTimeout(holding)
+  addEventListener('contextmenu', e => e.preventDefault())
+  const fingers = new Map(), apart = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x - b.x, a.y - b.y) || 1 }
+  let from
+  addEventListener('pointerdown', e => { fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); from = fingers.size === 2 ? { apart: apart(), zoom } : null })
+  addEventListener('pointermove', e => { if (!fingers.has(e.pointerId)) return; fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (from && !document.body.classList.contains('is-locked')) zoomTo(from.zoom * apart() / from.apart) })
+  for (const end of ['pointerup', 'pointercancel']) addEventListener(end, e => { fingers.delete(e.pointerId); from = null })
+  addEventListener('gesturestart', e => e.preventDefault()) // iPhone: zoom the camera, not the page
+  const awake = async () => { try { awakeLock = await navigator.wakeLock?.request('screen') } catch { /* low battery: the phone decides */ } }
   const ready = async text => { // everything is prepared before the tap: a phone opens the small window only right at a tap
-    pc?.close(); offer = null; go.disabled = true
-    const me = pc = new RTCPeerConnection(online ? { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] } : undefined)
+    pc?.close(); win?.close(); win = null; offer = null; go.disabled = true
+    const me = pc = new RTCPeerConnection(relay ? { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] } : undefined)
     const sender = me.addTrack(stream.getVideoTracks()[0], stream)
     me.createDataChannel('here').onclose = () => me === pc && ready('The connection dropped') // closes the moment either page does, so the other knows at once
     const codecs = RTCRtpSender.getCapabilities?.('video')?.codecs ?? [], h264 = codecs.filter(c => /h264/i.test(c.mimeType)), rest = codecs.filter(c => /vp8|rtx/i.test(c.mimeType))
@@ -55,53 +157,73 @@
       if (me !== pc) return
       if (me.connectionState === 'connected') {
         const p = sender.getParameters(); if (p.encodings?.[0]) { p.encodings[0].maxBitrate = 8e6; p.degradationPreference = 'maintain-resolution'; sender.setParameters(p).catch(() => {}) }
-        linking = false; tries = 0; go.hidden = true; tell('Connected. Keep this page open')
+        linking = false; joined = true; tries = 0; win?.close(); win = null; go.hidden = true; state('Connected'); sides(); hint('Keep this page open')
       }
-      if (me.connectionState === 'disconnected') tell('Weak connection…')
+      if (me.connectionState === 'disconnected') state('Weak connection')
       if (me.connectionState === 'failed') ready('The connection dropped')
     }
     await me.setLocalDescription(await me.createOffer())
     await Promise.race([new Promise(r => { me.onicegatheringstatechange = () => me.iceGatheringState === 'complete' && r(); if (me.iceGatheringState === 'complete') r() }), new Promise(r => setTimeout(r, 1500))])
     if (me !== pc) return
     offer = btoa(JSON.stringify({ id, name, sdp: me.localDescription.sdp }))
-    linking = false; go.hidden = false; go.disabled = false; go.textContent = 'Connect'; tell(text)
-    if (online && tries++ < 3) link()
+    const again = relay && (joined || tries < 3) // once it has worked, it keeps trying by itself
+    tries++; linking = false; go.hidden = !!again && (online || tries < 2); go.disabled = false; go.textContent = 'Connect'; if (again && joined) state(LOST); else tell(text); sides()
+    if (again) setTimeout(() => me === pc && !win && link(), joined ? 1500 : 0)
   }
   let tries = 0, line
+  // Landscape: Android turns the page itself, even with its rotation lock on (only in full screen). An iPhone can't be turned by a page, so it says how.
+  const LOST = 'Reconnecting…', across = matchMedia('(orientation: landscape)')
+  const sides = () => { const held = !!document.fullscreenElement; $('#wide span').textContent = held ? 'Portrait' : 'Landscape'; wide.hidden = pc?.connectionState !== 'connected' || (across.matches && !held) }
+  wide.onclick = async () => {
+    if (document.fullscreenElement) return document.exitFullscreen()
+    try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation.lock('landscape') }
+    catch { if (document.fullscreenElement) document.exitFullscreen(); hint('Turn off the phone’s rotation lock, then hold it sideways') }
+  }
+  document.addEventListener('fullscreenchange', sides)
+  across.addEventListener('change', () => {
+    sides(); if (pc?.connectionState === 'connected') note('')
+    setTimeout(() => { if (stream && video.videoWidth !== video.videoHeight && video.videoWidth > video.videoHeight !== across.matches) camera().catch(() => tell('The camera stopped. Reload this page')) }, 1000) // most phones turn the picture by themselves; if not, the camera starts again the right way up
+  })
   const hex = b => [...b].map(x => x.toString(16).padStart(2, '0')).join(''), bytes = s => new TextEncoder().encode(s)
-  const sign = async (...parts) => hex(new Uint8Array(await crypto.subtle.sign('HMAC', await crypto.subtle.importKey('raw', bytes(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), bytes(JSON.stringify(parts)))))
+  const sign = async (...parts) => hex(new Uint8Array(await crypto.subtle.sign('HMAC', await crypto.subtle.importKey('raw', bytes(relay[1]), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), bytes(JSON.stringify(parts)))))
   const link = async () => { // the web version: send the note, wait for the answer
     const me = pc, random = () => hex(crypto.getRandomValues(new Uint8Array(16))), n = random(), sdp = me.localDescription.sdp
-    const over = why => { if (me === pc && linking && me.signalingState === 'have-local-offer') { line?.close(); ready(why) } }
-    linking = true; go.hidden = true; tell('Connecting…')
+    const over = why => { if (me === pc && linking && !win && me.signalingState === 'have-local-offer') { line?.close(); ready(why) } }
+    linking = true; go.hidden = online || tries < 2; state(joined ? LOST : 'Connecting…')
     line?.close()
     const ws = line = new WebSocket(`wss://0.peerjs.com/peerjs?key=peerjs&id=${random()}&token=${random()}&version=1.5.4`)
-    ws.onerror = () => over('No connection. Check the internet on this phone, then tap Connect')
+    ws.onerror = ws.onclose = () => line === ws && over('No connection. Check the internet on this phone, then tap Connect')
     ws.onmessage = async e => {
       try {
         const { type, payload: o } = JSON.parse(e.data)
-        if (type === 'OPEN') ws.send(JSON.stringify({ type: 'OFFER', dst: port, payload: { type: 'media', connectionId: n, sdp: { type: 'offer', sdp }, metadata: { id, name, sign: await sign('offer', n, id, name, sdp) } } }))
+        if (type === 'OPEN') ws.send(JSON.stringify({ type: 'OFFER', dst: relay[0], payload: { type: 'media', connectionId: n, sdp: { type: 'offer', sdp }, metadata: { id, name, sign: await sign('offer', n, id, name, sdp) } } }))
         if (type !== 'ANSWER' || me !== pc || o.connectionId !== n || o.metadata.sign !== await sign('answer', n, o.sdp.sdp)) return
-        ws.close(); await me.setRemoteDescription({ type: 'answer', sdp: o.sdp.sdp })
+        ws.onclose = null; ws.close(); await me.setRemoteDescription({ type: 'answer', sdp: o.sdp.sdp })
       } catch { /* not from the computer that showed this code */ }
     }
-    setTimeout(over, 12000, 'The computer didn’t answer. Keep SMΛT Church open there, then tap Connect')
+    setTimeout(over, joined ? 5000 : 12000, 'The computer didn’t answer. Keep SMΛT Church open there, then tap Connect')
   }
-  go.onclick = async () => {
-    if (!stream) {
-      go.disabled = true
-      try { await camera() } catch (e) { go.disabled = false; return tell(e.name === 'NotAllowedError' ? 'The camera is blocked. Allow it for this page in the phone’s settings, then try again.' : 'The camera didn’t start. Close other apps that use it.') }
-      document.body.classList.add('is-on'); turn.hidden = false; awake()
-      return ready('Point it, then connect')
-    }
+  const unanswered = () => { if (win && pc.signalingState === 'have-local-offer') ready('The computer didn’t answer. Check that both are on the same Wi-Fi, then tap Connect') } // also closes the small window, so no browser error stays on the phone
+  const start = async () => {
+    go.disabled = true
+    if (both === '1') { const h = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes(`${key}:${to}`)))); relay = [h.slice(0, 16), h.slice(16, 40)] } // the same sum as in src/phones.ts
+    try { await camera() } catch (e) { go.disabled = false; return tell(e.name === 'NotAllowedError' ? 'The camera is blocked. Allow it for this page in the phone’s settings, then try again.' : 'The camera didn’t start. Close other apps that use it.') }
+    document.body.classList.add('is-on'); $('#tools').hidden = false; awake()
+    return ready('Point it, then connect')
+  }
+  go.onclick = () => {
+    if (!stream) return start()
     if (!offer) return
     if (online) return link()
-    linking = true; tell('Connecting…')
-    if (!window.open(`${home}/api/phone?k=${encodeURIComponent(key)}&w=${encodeURIComponent(to)}#${offer}`, 'sc-link')) { linking = false; tell('Allow pop-ups for this page, then tap Connect again') }
+    linking = true; line?.close(); state('Connecting…')
+    win = window.open(`${home}/api/phone${relay ? '' : `?k=${encodeURIComponent(key)}&w=${encodeURIComponent(to)}#${offer}`}`, 'sc-link') // older apps want the note in the address
+    if (!win) { linking = false; return tell('Allow pop-ups for this page, then tap Connect again') }
+    const me = pc; setTimeout(() => me === pc && unanswered(), 8000)
   }
-  turn.onclick = async () => { face = face === 'user' ? 'environment' : 'user'; try { await camera() } catch { face = face === 'user' ? 'environment' : 'user'; camera().catch(() => tell('The camera didn’t start')) } }
+  turn.onclick = async () => { zoom = 1; face = face === 'user' ? 'environment' : 'user'; try { await camera() } catch { face = face === 'user' ? 'environment' : 'user'; camera().catch(() => tell('The camera didn’t start')) } }
   addEventListener('message', async e => {
     if (e.origin !== home || !linking) return
+    if (e.data?.ready) return win?.postMessage({ k: key, w: to, note: atob(offer) }, home)
     if (typeof e.data?.sdp !== 'string') return ready(e.data?.problem ?? 'It didn’t connect. Try again')
     try { await pc.setRemoteDescription({ type: 'answer', sdp: e.data.sdp }) } catch { ready('It didn’t connect. Try again') }
   })
@@ -109,9 +231,13 @@
     if (document.hidden || !stream) return
     awake()
     if (stream.getVideoTracks()[0].readyState === 'ended') camera().catch(() => tell('The camera stopped. Reload this page'))
-    if (linking && !online) setTimeout(() => { if (linking && pc.signalingState === 'have-local-offer') ready('It didn’t connect. Try again') }, 2500)
+    if (win) setTimeout(unanswered, 2500)
   })
-  addEventListener('pagehide', () => pc?.close())
+  addEventListener('pagehide', () => { if (joined) try { sessionStorage.setItem('sc-was', JSON.stringify({ code: location.hash, face, zoom })) } catch { /* private window */ } pc?.close() })
   if (!secure || !(online || (near && key && to))) { go.hidden = true; tell('Scan the code in SMΛT Church again') }
+  else try { // reloaded while connected: carry on without a tap
+    const was = JSON.parse(sessionStorage.getItem('sc-was'))
+    if (was?.code === location.hash) { ({ face, zoom } = was); joined = true; state(LOST); go.hidden = true; start() }
+  } catch { /* private window */ }
 </script>
 </html>

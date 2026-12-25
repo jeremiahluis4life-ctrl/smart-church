@@ -42,7 +42,9 @@ export const sortNets = all => Object.entries(all).flatMap(([name, list]) => (li
 // The small window the phone's camera page opens for a moment: a secure page can't talk to this server, but a page of this server can, and hands the answer back.
 const PHONE_PAGE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>SMΛT Church</title><body style="margin:0;display:grid;place-items:center;height:100vh;background:#000;color:#fff;font:16px system-ui"><p>Connecting…</p><script>
 const q = new URLSearchParams(location.search), back = m => { opener?.postMessage(m, '*'); document.querySelector('p').textContent = m.problem ?? 'Connected. Close this page'; setTimeout(close, m.problem ? 1200 : 50) }
-fetch('/api/phone?k=' + encodeURIComponent(q.get('k')) + '&w=' + encodeURIComponent(q.get('w')), { method: 'POST', body: atob(location.hash.slice(1)) }).then(async r => r.ok ? back(await r.json()) : back({ problem: r.status === 403 ? 'This code is old. Scan the new one' : 'Open SMΛT Church on the computer, then scan the code again' })).catch(() => back({ problem: 'The computer didn’t answer' }))
+const join = (k, w, body) => fetch('/api/phone?k=' + encodeURIComponent(k) + '&w=' + encodeURIComponent(w), { method: 'POST', body }).then(async r => r.ok ? back(await r.json()) : back({ problem: r.status === 403 ? 'This code is old. Scan the new one' : 'Open SMΛT Church on the computer, then scan the code again' })).catch(() => back({ problem: 'The computer didn’t answer' }))
+const old = location.hash.slice(1); history.replaceState(null, '', '/api/phone')
+if (old) join(q.get('k'), q.get('w'), atob(old)); else { addEventListener('message', e => e.source === opener && typeof e.data?.note === 'string' && join(e.data.k, e.data.w, e.data.note), { once: true }); opener?.postMessage({ ready: 1 }, '*') }
 </script>`
 
 const COMMANDS = new Set(['next', 'prev', 'black', 'clear', 'logo', 'goto'])
