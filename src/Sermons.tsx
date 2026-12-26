@@ -14,11 +14,10 @@ const month = (s: Sermon) => new Date(s.at).toLocaleDateString(undefined, { mont
 const heard = (s: Sermon) => { const all = s.recs.map((x, r) => ({ ...x, r })).filter(x => x.pieces > 0), long = all.filter(x => x.secs >= 1); return long.length ? long : all }
 const name = (s: Sermon) => s.title.trim() || day(s)
 
-/** Starts and stops the recording, and shows how long it has run. Beside the AI button it's `hidden` until the AI is on or something is recording. */
-export function RecordButton({ notify, hidden, label = 'Record' }: { notify: (msg: string) => void; hidden?: boolean; label?: string }) {
+/** Starts and stops the recording, and shows how long it has run. It has nothing to do with the AI button: either works without the other. */
+export function RecordButton({ notify, label = 'Record' }: { notify: (msg: string) => void; label?: string }) {
   const at = useSermons().rec?.at, [, tick] = useState(0)
   useEffect(() => { if (at) { const t = setInterval(() => tick(n => n + 1), 1000); return () => clearInterval(t) } }, [at])
-  if (hidden && !at) return null
   return (
     <button className={`btn btn--ghost btn--sm rec-btn ${at ? 'is-on' : ''}`} aria-label={at ? 'Stop recording' : 'Record the sermon'} title={at ? 'Stop recording' : 'Record the sermon'}
       onClick={() => (at ? stopRec(true) : ask('record') && startRec(problem => notify(problem ?? 'Recording saved in Sermons')).catch(() => notify('Can’t record. Allow the microphone, or check the sound input in Settings → AI')))}>
@@ -76,6 +75,8 @@ export function Sermons({ listening, notify, verses, setVerses }: { listening: b
   const [printing, setPrinting] = useState(false)
   const [tab, setTab] = useState<'sermons' | 'audio'>('sermons')
   const s = all.find(x => x.id === id)
+  const erase = async (x: Sermon) => { const back = await remove(x); notify(`Deleted “${name(x)}”`, { label: 'Undo', run: back }) }
+  const busy = (x: Sermon) => (rec?.id === x.id ? 'Stop recording first' : isLive(x) ? 'Turn off the AI first' : undefined) // why it can't be deleted yet
   const isAudio = (x: Sermon) => soundOnly(x) && !(listening && rec?.id === x.id) // with the AI on, its words are on their way
   const isLive = (x?: Sermon) => !!x && listening && !isAudio(x) && x === all[0] && Date.now() - x.last < 20 * 60_000 // still being preached: its last words are growing
   const live = isLive(s)
@@ -108,7 +109,7 @@ export function Sermons({ listening, notify, verses, setVerses }: { listening: b
               const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
               return (
                 <li key={x.id}>
-                  <button onClick={() => setId(x.id)}>
+                  <button className="slist__open" onClick={() => setId(x.id)}>
                     <time dateTime={d.toISOString()}><b>{d.getDate()}</b>{d.toLocaleDateString(undefined, { weekday: 'short' })}</time>
                     <span className="slist__main">
                       <strong>{x.title.trim() || (tab === 'audio' ? 'Untitled recording' : 'Untitled sermon')}</strong>
@@ -119,6 +120,7 @@ export function Sermons({ listening, notify, verses, setVerses }: { listening: b
                       {secs > 0 && <span className="slist__rec"><Icon name="volume" size={14} /> {clock(secs)}</span>}
                     </span>
                   </button>
+                  <button className="slist__x" disabled={!!busy(x)} title={busy(x) ?? 'Delete'} aria-label={`Delete ${name(x)}`} onClick={() => erase(x)}><Icon name="trash" size={16} /></button>
                 </li>
               )
             })}
@@ -166,7 +168,7 @@ export function Sermons({ listening, notify, verses, setVerses }: { listening: b
           <Icon name="pencil" size={16} />
         </label>
         <p className="muted">{day(s)}</p>
-        <button className="btn btn--ghost sermons__del" disabled={rec?.id === s.id || live} title={live || rec?.id === s.id ? 'Turn off the AI first' : undefined} aria-label={audio ? 'Delete this recording' : 'Delete this sermon'} onClick={async () => { const back = await remove(s); notify(`Deleted “${name(s)}”`, { label: 'Undo', run: back }) }}><Icon name="trash" size={16} /></button>
+        <button className="btn btn--ghost sermons__del" disabled={!!busy(s)} title={busy(s)} aria-label={audio ? 'Delete this recording' : 'Delete this sermon'} onClick={() => erase(s)}><Icon name="trash" size={16} /></button>
       </header>
       {rec?.id === s.id ? <p className="sermons__on">Recording now</p> : heard(s).length > 0 && <Player key={s.id} s={s} listening={listening} notify={notify} onDownload={download} />}
       {!audio && <div className="sermons__acts">

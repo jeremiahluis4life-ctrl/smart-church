@@ -515,7 +515,7 @@ export default function App() {
           {obs.recording && <span className="pill pill--live">● Rec</span>}
           {mode !== 'normal' && <span className="pill pill--warn">Screen: {mode}</span>}
           <button className={`btn btn--ghost btn--sm ${listener.status === 'listening' ? 'is-listening' : ''}`} onClick={() => { if (listener.status !== 'off' && listener.status !== 'error') return listener.stop(); if (!ask('ai')) return; if (settings.listenWrite) notify('AI is only writing the sermon. You control the Bible'); listener.start(JSON.parse(localStorage.getItem('sc1:listenInput') ?? '""') || undefined) }} aria-pressed={listener.status !== 'off'} aria-label={listener.status === 'off' ? 'Start AI listening' : 'Stop AI listening'}><Icon name="speak" size={20} /> AI</button>
-          <RecordButton notify={notify} hidden={listener.status === 'off'} />
+          <RecordButton notify={notify} />
           <button className="btn btn--ghost btn--sm topbar__sermons" onClick={() => setSermons(true)} aria-label="Sermons"><Icon name="file" size={14} /> <span>Sermons</span></button>
           <button className="btn btn--ghost btn--sm topbar__settings" onClick={() => setSheet(true)}><Icon name="settings" size={14} /> Settings</button>
           <Profile church={settings.churchName} onPlan={() => { setTab('plan'); setSheet(true) }} />

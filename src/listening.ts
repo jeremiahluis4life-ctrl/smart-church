@@ -6,7 +6,7 @@ import { aboutScreen, cleanWords, noSermon, question, readRef, readSermon, words
 import { followReader } from './follow'
 import { LEVEL } from './level'
 import { joinEars, misheardTeen, MORE, quickEar, quickReader } from './quick'
-import { feed, keep, stopRec, pickSide } from './sermon'
+import { feed, handOver, keep, pickSide } from './sermon'
 import { isPrepared, prepareBible, findMove, findQuoted, findLoose, findRefs, findRefsAt, findSong, type Move, type SongText } from './spot'
 
 /** The SMΛT Church AI helper (ai/worker.js). Empty until it's deployed: listening still finds verses by reference and quoted words. */
@@ -772,5 +772,5 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
   }, [refreshDevices, test])
 
   useEffect(() => () => stop.current(), [])
-  return { status, error, lines, devices, level, ready, interim, start, stop: () => { if (!test) { localStorage.removeItem('sc1:listenOn'); stopRec(); feed() } stop.current() } }
+  return { status, error, lines, devices, level, ready, interim, start, stop: () => { if (!test) { localStorage.removeItem('sc1:listenOn'); handOver() } stop.current() } }
 }

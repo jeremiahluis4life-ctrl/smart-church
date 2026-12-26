@@ -119,6 +119,7 @@ code { font-size: 12px; padding: 6px 8px; border-radius: 6px; background: var(--
 .brand.is-dust canvas { visibility: visible; }
 .brand.is-dust .brand__name { opacity: 0; }
 .brand svg { color: var(--accent); font-size: 20px; }
+@media (max-width: 420px) { .brand__name { gap: 0; font-size: 0; } } /* small phones: the sign alone, so the name never breaks in two */
 .topbar__status { display: flex; gap: 8px; align-items: center; }
 .p-library { grid-area: lib; }
 .p-service { grid-area: svc; }
@@ -1380,9 +1381,12 @@ body:has(.sheet.is-open) .listen:not(.is-error) { display: none; } /* it covered
 .slist__top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; padding: 0 16px; }
 .sheet .rec-btn { height: 40px; padding: 0 16px; font-size: 14px; }
 .slist ul { list-style: none; margin: 0; padding: 0; }
-.slist li button { width: 100%; display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 18px; align-items: start; padding: 16px 20px; text-align: left; border-radius: 0; transition: background 0.15s; }
-.slist li button:hover { background: var(--panel-2); }
-.slist li button:focus-visible { outline-offset: -2px; }
+.slist li { display: flex; align-items: center; padding-right: 12px; transition: background 0.15s; }
+.slist__open { flex: 1; min-width: 0; display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 18px; align-items: start; padding: 16px 20px; text-align: left; border-radius: 0; transition: background 0.15s; }
+.slist__x { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; color: var(--muted); transition: background 0.15s, color 0.15s, transform 0.25s var(--spring); }
+.slist__x:active:not(:disabled) { transform: scale(0.94); } .slist__x:disabled { opacity: 0.35; }
+@media (hover: hover) { .slist li:hover { background: var(--panel-2); } .slist__x:hover:not(:disabled) { background: rgb(255 69 58 / 0.15); color: var(--live); } }
+.slist__open:focus-visible { outline-offset: -2px; }
 .slist time { display: grid; justify-items: center; gap: 2px; font-size: 13px; color: var(--muted); }
 .slist time b { font-size: 24px; line-height: 1; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 .slist__main { display: grid; gap: 4px; }
@@ -1392,7 +1396,7 @@ body:has(.sheet.is-open) .listen:not(.is-error) { display: none; } /* it covered
 .slist__rec { display: inline-flex; align-items: center; gap: 5px; color: var(--text); }
 .slist__live { color: var(--live); font-weight: 600; }
 @media (max-width: 640px) {
-  .slist li button { grid-template-columns: 36px minmax(0, 1fr); gap: 6px 14px; padding: 14px 16px; }
+  .slist__open { grid-template-columns: 36px minmax(0, 1fr); gap: 6px 14px; padding: 14px 16px; }
   .slist h3 { padding: 8px 16px; }
   .slist__side { grid-column: 2; grid-auto-flow: column; justify-content: start; gap: 14px; }
 }

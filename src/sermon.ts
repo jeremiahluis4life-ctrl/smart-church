@@ -145,6 +145,15 @@ export function feed(stream?: MediaStream) {
   tape.src.connect(split)
   tape.sides.forEach((g, i) => split.connect(g, i))
 }
+/** Unplugged with no AI to wait for it: what's recorded so far is kept. */
+const watch = (mine: MediaStream) => mine.getAudioTracks()[0].addEventListener('ended', () => { if (own === mine) stopRec() })
+/** The AI is being turned off. A recording that's running carries on without a gap, holding on to the same sound itself; only Record stops it. */
+export function handOver() {
+  if (own) return // it already has its own
+  if (!tape || tape.paused || input?.getAudioTracks()[0]?.readyState !== 'live') { stopRec(); return feed() }
+  const mine = input.clone()
+  feed(mine); own = mine; watch(mine)
+}
 /** Which side of the cable carries the preacher: only that one is recorded, as mixing them can cancel the voice out. */
 export function pickSide(n: number) {
   if (n === louder) return
@@ -165,7 +174,7 @@ export async function startRec(onEnd: (problem?: string) => void) {
     // shortcut: both sides of the cable mixed into one, as nothing is listening for the louder one; follow the sides here too if a desk's recordings come out faint
     own = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: deviceId ? { exact: deviceId } : undefined, channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true } })
     input = own; louder = 0
-    own.getAudioTracks()[0].addEventListener('ended', () => { if (own) stopRec() }) // unplugged: what's recorded so far is kept
+    watch(own)
   }
   const type = ['audio/mp4;codecs=mp4a.40.2', 'audio/webm;codecs=opus'].find(t => MediaRecorder.isTypeSupported(t)) ?? ''
   const ctx = new AudioContext(), to = ctx.createMediaStreamDestination()
@@ -195,7 +204,7 @@ export async function startRec(onEnd: (problem?: string) => void) {
   recorder.start(5000)
   set({ rec: { id, at } })
 }
-/** `pause`: the Stop button while the AI listens. Pressing Record again carries on in the same recording; turning the AI off ends it. */
+/** `pause`: the Stop button while the AI listens. Pressing Record again carries on in the same recording. */
 export function stopRec(pause = false) {
   const t = tape
   if (pause && t && !own) {
@@ -232,8 +241,8 @@ export function turnUp(a: HTMLAudioElement) {
 /** Deletes it for good; the answer puts it back, for Undo. */
 export async function remove(s: Sermon) {
   if (tape?.id === s.id) stopRec()
-  const sound = await Promise.all(s.recs.map((x, r) => pieces(s.id, r, x.pieces)))
   set({ all: state.all.filter(x => x.id !== s.id) })
+  const sound = await Promise.all(s.recs.map((x, r) => pieces(s.id, r, x.pieces)))
   await kv('readwrite', st => st.delete(`sermon:${s.id}`))
   await kv('readwrite', st => st.delete(keys(`rec:${s.id}:`)))
   return async () => {
