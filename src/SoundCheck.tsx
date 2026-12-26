@@ -126,9 +126,9 @@ const SETUPS = {
   desk: {
     label: 'Sound desk', path: ['Preacher’s microphone', 'Sound desk', 'USB cable or box', 'This computer'],
     steps: [
+      <><b>Send voices only.</b> On the desk, send just the microphones people speak into, not the whole church sound. Instruments and the choir cover the words.</>,
       'If the desk has a USB socket, run a USB cable from it to this computer.',
       'If it doesn’t, get a USB audio interface (a small box with sound sockets). Run a cable from the desk’s AUX, REC or LINE OUT into the box, and plug the box into this computer.',
-      'On the desk, send only the preacher’s microphone to that output. Music and the choir make it harder for the AI.',
       'Pick the desk or box in AI input above. Its name often includes “USB”.',
       'Run the sound test. Turn the output on the desk up or down until it says Good.',
     ],
@@ -142,7 +142,7 @@ const SETUPS = {
       'No such socket? Stand a USB microphone 1 to 2 metres in front of the loudspeaker instead.',
       'Pick the box or microphone in AI input above, then run the sound test.',
     ],
-    note: 'Never use a socket that powers another loudspeaker (often marked SPEAKER OUT). It can damage the box.',
+    note: 'A loudspeaker carries the music too, so a cable from the sound desk is better if there is one. Never use a socket that powers another loudspeaker (often marked SPEAKER OUT). It can damage the box.',
   },
   none: {
     label: 'Neither', path: ['Preacher', 'Small wireless microphone', 'USB receiver', 'This computer'],
@@ -162,7 +162,7 @@ export function SoundGuide() {
     <div className="guide">
       <Seg label="What the church has" full value={kind} onChange={setKind} options={(Object.keys(SETUPS) as (keyof typeof SETUPS)[]).map(value => ({ value, label: SETUPS[value].label }))} />
       <ol className="guide__path" aria-label="How the sound travels">{s.path.map(p => <li key={p}>{p}</li>)}</ol>
-      <ol className="guide__steps">{s.steps.map(x => <li key={x}>{x}</li>)}</ol>
+      <ol className="guide__steps">{s.steps.map((x, i) => <li key={i}>{x}</li>)}</ol>
       <p className="guide__note">{s.note}</p>
     </div>
   )

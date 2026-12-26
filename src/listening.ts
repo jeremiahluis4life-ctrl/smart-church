@@ -2,10 +2,12 @@
 // for scripture (offline, instant) and, every few seconds, by the AI helper for verses described by meaning.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { type BibleData, BUNDLED, chapter, offlineBible, savedTranslations, type Translation } from './bible'
-import { aboutScreen, cleanWords, noSermon, question, readRef, readSermon, wordsKey, worthAsking, names, type Decision, type Turn, type View, keepsNamed } from './brain'
+import { aboutScreen, cleanWords, noSermon, question, readRef, readSermon, wordsKey, worthAsking, asking, comesBack, names, type Decision, type Turn, type View, keepsNamed } from './brain'
 import { followReader } from './follow'
+import { LEVEL } from './level'
+import { joinEars, misheardTeen, MORE, quickEar, quickReader } from './quick'
 import { feed, keep, stopRec, pickSide } from './sermon'
-import { isPrepared, prepareBible, findMove, findQuoted, findLoose, findRefs, findRefsAt, findSong, type SongText } from './spot'
+import { isPrepared, prepareBible, findMove, findQuoted, findLoose, findRefs, findRefsAt, findSong, type Move, type SongText } from './spot'
 
 /** The SMΛT Church AI helper (ai/worker.js). Empty until it's deployed: listening still finds verses by reference and quoted words. */
 export const AI_URL: string = import.meta.env.VITE_AI_URL ?? 'https://smart-church-ai.jeremiahluis4life.workers.dev/'
@@ -57,11 +59,13 @@ export async function currentTranslation(): Promise<Translation> {
   return BUNDLED.find(t => t.id === id) ?? (await savedTranslations()).find(t => t.id === id) ?? { id, code: id.replace(/^api:/, '').toUpperCase(), name: id, language: '', offline: false }
 }
 
+export const NETWORK = 'Network problem\nThe internet has stopped, so the AI can’t hear. Your slides still work, and listening comes back by itself.'
+const BUSY = 'Listening service is busy\nYour internet is fine. It’s being tried again by itself.'
+
 export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide, songs, onSong, test, writeOnly }: { /** write the words down and do nothing else: no verses, songs or slides, and no questions to the AI about them */ writeOnly?: boolean; /** the sound test in Settings: a reload doesn't bring it back */ test?: boolean; /** resolves to a note ("Proverbs 1 ends at verse 33") when the verse doesn't exist */ onVerse: (ref: string, /** a guess: ready in Preview, never straight on the screen */ unsure?: boolean) => Promise<string | void> | void; /** "give us that in NIV" */ onTranslation?: (name: string) => void; onAct?: (a: 'clear' | 'show') => void; /** songs to follow along with */ songs?: () => SongText[]; onSong?: (key: string, index: number) => void; /** the verse on screen now, e.g. "Ephesians 2:1" */ here?: () => string | undefined; /** the item on screen and the lineup */ view?: () => View | undefined; onSlide?: (itemId: string, index: number, unsure?: boolean) => void }) {
   const [status, setStatus] = useState<ListenStatus>('off')
   const [error, setError] = useState('')
   const [lines, setLines] = useState<Heard[]>([])
-  const [looking, setLooking] = useState(false) // the AI is taking longer than usual
   const [level, setLevel] = useState(0) // how loud the input is right now, 0–1, for the meter
   const [interim, setInterim] = useState('') // words still being spoken, shown as they come
   const [ready, setReady] = useState(false) // words can come through (Gemini, or the offline model has loaded)
@@ -122,8 +126,7 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
     if (!test) localStorage.setItem('sc1:listenOn', '1') // a reload carries on listening
     setReady(!(!!AI_URL && navigator.onLine) && modelReady)
     // Without internet (and no offline model loaded yet) the card says so, and listening starts again by itself once it's back.
-    const OFFLINE = 'No internet\nCheck the connection. Listening starts again by itself once it’s back.'
-    const onOffline = () => { if (!modelReady) setError(OFFLINE) }
+    const onOffline = () => { if (!modelReady) setError(NETWORK) }
     const onOnline = () => { start(deviceId) }
     window.addEventListener('offline', onOffline); window.addEventListener('online', onOnline)
     if (!navigator.onLine) onOffline()
@@ -168,31 +171,16 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
       if (cuts.length > 2) setError(e => (e && e !== DEAD ? e : LOOSE))
       else if (!cuts.length) setError(e => (e === LOOSE ? '' : e))
     }
-    const src = ctx.createMediaStreamSource(stream)
+    const src = ctx.createMediaStreamSource(stream), rumble = new BiquadFilterNode(ctx, { type: 'highpass', frequency: 90 }) // hum and fans are below a voice, and would hide how quiet it is
     // Audio is collected on the browser's audio thread, so a busy page (redrawing slides, new words) never drops pieces of speech.
     // 128 ms pieces: Google asks for about 100 ms. ScriptProcessor is the fallback where worklets aren't available.
-    // It also levels the sound: a sermon played through speakers reaches a laptop mic about 10x too quiet, and the transcriber
-    // skips quiet stretches whole (sentences and the scriptures in them). A slow peak follower lifts it to a steady level, up to 20x.
-    // A desk cable often carries the preacher on one side only, or the two sides cancel out when mixed: the louder side is used, never the mix.
-    const TAP = `registerProcessor('tap', class extends AudioWorkletProcessor { b = new Float32Array(2048); n = 0; lv = 0.02; side = 0; q = [0, 0]; top = 0; cut = 0; r1 = 0; r2 = 0
-      process([i]) { if (!i[0]) return true
-        const v = i.map(c => { let e = 0; for (let k = 0; k < c.length; k++) e += c[k] * c[k]; return Math.sqrt(e / c.length) })
-        for (let k = 0; k < 2; k++) this.q[k] = this.q[k] * 0.98 + (v[k] ?? 0) * 0.02
-        if (this.q[1 - this.side] > this.q[this.side] * 2) this.side = 1 - this.side
-        const s = i[this.side] ? this.side : 0, c = i[s], r = v[s]
-        // speech fades out; a broken contact drops to nothing within a hundredth of a second
-        if (r < 0.0003 && this.r1 >= 0.0003 && Math.max(this.r1, this.r2) > 0.02) this.cut++
-        this.r2 = this.r1; this.r1 = r; this.top = Math.max(this.top, r); this.lv = r > this.lv ? r : Math.max(0.005, this.lv * 0.9985)
-        const g = Math.min(20, Math.max(1, 0.25 / this.lv))
-        for (let k = 0; k < c.length; k++) { this.b[this.n++] = Math.max(-1, Math.min(1, c[k] * g)); if (this.n === 2048) { this.port.postMessage([this.b, this.top, this.cut, s]); this.top = this.cut = 0; this.b = new Float32Array(2048); this.n = 0 } }
-        return true } })`
     let node: AudioNode
     try {
-      const url = URL.createObjectURL(new Blob([TAP], { type: 'text/javascript' }))
+      const url = URL.createObjectURL(new Blob([LEVEL], { type: 'text/javascript' }))
       await ctx.audioWorklet.addModule(url)
       URL.revokeObjectURL(url)
       const w = new AudioWorkletNode(ctx, 'tap')
-      w.port.onmessage = e => { const [d, top, cut, side] = e.data as [Float32Array, number, number, number]; if (!test) pickSide(side); checkCable(top, cut); piece(d) }
+      w.port.onmessage = e => { const [d, top, cut, side, voice] = e.data as [Float32Array, number, number, number, number]; if (!test) pickSide(side); checkCable(top, cut); piece(d, voice > 0.2) }
       node = w
     } catch {
       const sp = ctx.createScriptProcessor(2048, 1, 1)
@@ -206,7 +194,10 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
     let now: Turn = { at: Date.now(), text: '' }, asks = 0, actor: Turn | undefined, actedAt = 0
     const loading = () => !!current && Date.now() - actedAt < 5000 && handAt.current < actedAt // a passage just asked for may still be on its way: it counts, not the old one on screen
     const where = () => { const c = current && `${current.book} ${current.ch}:${current.v}`; if (loading()) return c; const h = cb.current.here?.(), v = h ? undefined : cb.current.view?.(); return h ?? (v && v.kind !== 'scripture' ? `slide ${v.index + 1} of “${v.title}”` : c) } // a passage just asked for may still be loading
-    const did = (turn: Turn, r: string) => { turn.did = r; actor = turn; actedAt = Date.now(); (turn.put ??= []).push(r); shown.set(r.replace(/-\d+$/, ''), Date.now()); passages.push(r); if (passages.length > 20) passages.shift() }
+    let upRef = '', upAt = 0
+    const putAt = new Map<string, number>() // when each passage last went up
+    const stale = (r: string, t: string) => (Date.now() - upAt < 8000 && misheardTeen(upRef, r)) || comesBack(putAt.get(r.replace(/-\d+$/, '')), r, current && `${current.book} ${current.ch}`, t)
+    const did = (turn: Turn, r: string) => { upRef = r; upAt = Date.now(); putAt.set(r.replace(/-\d+$/, ''), upAt); turn.did = r; actor = turn; actedAt = Date.now(); (turn.put ??= []).push(r); shown.set(r.replace(/-\d+$/, ''), Date.now()); passages.push(r); if (passages.length > 20) passages.shift() }
     let named: { ref: string; at: number } | undefined // the last passage asked for by name or number
     let current: { book: string; ch: number; v: number } | undefined // the passage on screen, for "next verse" and "verse 4"
     let inFlight = 0, order = Promise.resolve() // answers are handled in the order the speech was said
@@ -214,7 +205,10 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
 
     // Already put up in this stretch, or in the last one when these words only come from its tail: Google's text comes late and must not undo
     // a "next verse" said since. The same verse asked for again later always counts.
-    const already = (turn: Turn, r: string, text: string) => [turn, ...(findRefs(text).includes(r) ? [] : [turns.filter(t => t !== turn).at(-1)])].some(t => t?.put?.some(p => p === r || p === r.replace(/-\d+$/, '')))
+    const already = (turn: Turn, r: string, text: string) => [turn, ...(findRefs(text).includes(r) ? [] : [turns.filter(t => t !== turn).at(-1)])].some(t => t?.put?.some(p => p === r || p === r.replace(/-\d+$/, ''))) || quickRefs.some(x => Date.now() - x.at < 12_000 && x.r === r.replace(/-\d+$/, ''))
+    // What the quick ear did, so Gemini's words for the same speech, a second or two later, don't do it again.
+    let quickAt = 0, next: Turn | undefined, wordsG = '', atG = 0 // Gemini's newest words, for the quick ear to finish
+    const quickRefs: { r: string; at: number }[] = [], quickMoves: { m: string; at: number; turn: Turn; on?: string; r?: string }[] = []
     const fresh = (key: string) => {
       const at = shown.get(key)
       if (at && Date.now() - at < 25_000) return false // longer than the words are remembered; after that it's a new quote
@@ -243,7 +237,7 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
     }
     const hearOnline = async (audio: Float32Array) => {
       inFlight++ // two pieces may be on their way at once, so a slow answer never holds up the next words
-      const asked = fetch(AI_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: recent, audio: wavBase64(audio) }) })
+      const asked = fetch(AI_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: recent, audio: wavBase64(audio) }), signal: AbortSignal.timeout(10_000) })
         .then(res => { if (!res.ok) throw new Error(String(res.status)); return res.json() as Promise<{ transcript: string; verses: string[] }> })
       const turn = order.then(() => asked)
       order = turn.then(() => {}, () => {})
@@ -257,7 +251,7 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
         if (!alive) return
         busy = true
         worker = listenOffline(worker)
-        if (!modelReady) { busy = false; return }
+        if (!modelReady) { busy = false; buf.unshift(audio); size += audio.length; return } // kept for when the internet is back
         worker.postMessage({ type: 'audio', id: nextId++, audio }, [audio.buffer])
         return
       }
@@ -273,7 +267,19 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
     // Sound sent in a burst (held, or said while connecting) puts Google behind, as it hears in real time: pauses are skipped until it has caught up.
     let lag = 0, wrote = 0 // wrote: when Google's words last changed
     // Google sometimes stops writing in a session that is still open: no new words for 8 s while there was sound starts a fresh session (at most every 30 s).
-    let talk = 0, woke = 0
+    // Sound Google hasn't answered with any words yet: if the session is lost, it goes into the next one.
+    let unheard: Float32Array[] = [], probed = 0
+    const online = () => fetch('https://www.gstatic.com/generate_204', { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(3000) }).then(() => true, () => false)
+    /** People are speaking and neither ear writes: is the internet still there? The computer itself often still says "connected". */
+    const probe = async () => {
+      probed = Date.now()
+      const was = wrote
+      if (await online() || !alive || wrote !== was || !streaming) return
+      if (!modelReady) setError(NETWORK)
+      woke = Date.now(); talk = 0; drop()
+    }
+    let quickOnly = 0, geminiOnly = 0 // since when, without a pause, only this ear has been writing words
+    let talk = 0, woke = 0, nudged = 0, drop = () => {} // drop: leave this session at once; a frozen one can take many seconds to close
     // Google can repeat the last word of a stretch at the start of the next ("…two verses down." | "down."), which would move the screen twice:
     // words that come before anything was spoken in a stretch are repeats, and are cut from it.
     let spoke = false, repeats = 0
@@ -291,6 +297,7 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
         if (final) final = own(final)
         const t = final && final.split(/\s+/).length >= running.split(/\s+/).length ? final : running
         tail = cleanWords(t).text.split(/\s+/).slice(-6).join(' ') // a reference cut between turns ("Jeremiah 6 from verse" | "14") is read whole
+        wordsG = tail; atG = Date.now()
         const c = cleanWords(t)
         if (c.bad) now.bad = true
         const n = taken.reduce((x, b) => x + b.length, 0), sound = now.bad && voiced > 8 ? new Float32Array(n) : undefined
@@ -358,14 +365,20 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
     }
     // A reference with a verse ("John 3:16") goes up as soon as the words stop changing, without waiting for the sentence to end.
     // A whole chapter ("John 1") once the words have settled, since a verse may still follow it.
-    const more = /^[\s,.;!?]*(?:\d|verses?\b|vs?\b|chapter|colon|and\b|to\b|from\b|through|thru|till|until)/i // a verse may still follow
+    const more = MORE
     const early = (t: string, settled = false) => {
       // …or as soon as the next word shows it isn't a verse number ("Psalm 23 says…", not "Psalm 23 verse…").
       const r = findRefsAt(t).filter(x => x.ref.includes(':') || (!more.test(x.after) && (settled || /^[\s,.;!?]*[a-z]+\s/i.test(x.after)))).at(-1)?.ref
       const up = current && `${current.book} ${current.ch}:${current.v}`
+      if (r && !r.includes(':') && Date.now() - quickAt < 1500) return // the verse may be on its way: the quick ear knows first
       if (!r || r === up || (!r.includes(':') && current && r === `${current.book} ${current.ch}`) || already(now, r, said || t)) return
       named = { ref: r, at: Date.now() }; sang = 0
       put(r, t)
+    }
+    // "Next verse" written by Gemini and missed by the quick ear: done now. Only that: "chapter 3" may be the start of "John chapter 3 verse 16". In a noisy hall no pause is heard, and the stretch may take 10 s to end.
+    const moveNow = (t: string) => {
+      const move = findMove(findRefsAt(t).filter(x => x.ref.includes(':')).at(-1)?.after ?? t), same = JSON.stringify(move)
+      if (alive && move && 'step' in move && current && !quickMoves.some(x => x.m === same && (x.turn === now || Date.now() - x.at < 6000))) quickAct({ move })
     }
     // A verse quoted word for word without its name ("For God so loved the world that he gave…"): checked against the
     // offline Bible while it's still being said, at most every 0.25 s, so it's up as soon as about 7 words match, with no AI.
@@ -384,12 +397,68 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
       if (q && alive && !keepsNamed(named, q, { at: Date.now(), text: t, did: now.did }) && !(current && q === `${current.book} ${current.ch}:${current.v}`) && fresh(q)) put(q, t)
     }
     const put = (r: string, t: string, turn = now, unsure = false) => {
+      if (stale(r, t)) return
       const p = /^(.+?) (\d+)(?::(\d+))?/.exec(r)
       const was = current
       if (p) current = { book: p[1], ch: +p[2], v: p[3] ? +p[3] : 1 }
       did(turn, r)
       Promise.resolve(cb.current.onVerse(r, unsure)).then(note => { if (note) current = was })
       setLines(l => [...l.slice(-40), { id: Date.now(), text: t, found: unsure ? `${r}?` : r }]) // the bar shows the find as it's said
+    }
+    /** Where "next verse", "verse 5" or "chapter 4" leads from the passage that is up. */
+    const moved = (m: Exclude<Move, { act: unknown }>, c: { book: string; ch: number; v: number }) => {
+      if ('chapter' in m || 'chapterStep' in m) return `${c.book} ${'chapter' in m ? m.chapter : Math.max(1, c.ch + m.chapterStep)}:1`
+      const v = 'step' in m ? Math.max(1, c.v + m.step) : m.verse
+      return `${c.book} ${c.ch}:${v}${'to' in m && m.to && m.to > v ? `-${m.to}` : ''}`
+    }
+    let kjv: BibleData | undefined, words = '', fetched = ''
+    const quickTurn = () => (ending ? (next ??= { at: Date.now(), text: '' }) : now) // Gemini is still finishing the last stretch: this belongs to the next
+    const verses = (ch: string) => {
+      const c = ch ? readRef(ch) : current && readRef(`${current.book} ${current.ch}`)
+      return (c && kjv?.books.find(b => b.id === c.book.id)?.chapters[c.ch - 1]?.length) || 176
+    }
+    const quickAct = (a: { ref: string } | { move: Move }) => {
+      const turn = quickTurn(), view = sync(), on = where()
+      turn.on ??= on
+      if ('ref' in a) {
+        const r = a.ref, base = r.replace(/-\d+$/, '')
+        quickRefs.push({ r: base, at: Date.now() }); if (quickRefs.length > 8) quickRefs.shift()
+        if (current && (base === `${current.book} ${current.ch}:${current.v}` || r === `${current.book} ${current.ch}`)) return // up already
+        named = { ref: r, at: Date.now() }; sang = 0
+        return put(r, words, turn)
+      }
+      if ('verse' in a.move && quickRefs.some(x => Date.now() - x.at < 4000 && x.r.endsWith(`:${(a.move as { verse: number }).verse}`))) return // just put up, by both ears together
+      const m = a.move, was = { m: JSON.stringify(m), at: Date.now(), turn, on }
+      if (quickMoves.length > 8) quickMoves.shift()
+      if ('act' in m) { quickMoves.push(was); turn.did = m.act; actor = turn; return void cb.current.onAct?.(m.act) }
+      if (current) { const r = moved(m, current); if (r === `${current.book} ${current.ch}` && Date.now() - upAt < 5000) return; /* the "chapter 1" of the verse that just went up */ quickMoves.push({ ...was, r }); return put(r, words, turn) }
+      const i = view && 'step' in m ? view.index + m.step : -1 // slides or a song are up
+      if (view && i >= 0 && i < view.slides.length) { quickMoves.push({ ...was, r: `slide ${i + 1}` }); turn.did = `slide ${i + 1}`; actor = turn; cb.current.onSlide?.(view.id, i) }
+    }
+    const readQuick = quickReader(quickAct, verses)
+    let joining = 0
+    const join = (t: string, sure = false) => {
+      clearTimeout(joining)
+      const j = Date.now() - atG < 3000 ? joinEars(wordsG, t, verses) : undefined
+      if (!j || quickRefs.some(x => x.r === j.ref && Date.now() - x.at < 12_000)) return
+      if (j.grow && !sure) return void (joining = window.setTimeout(() => alive && join(t, true), 260))
+      quickAct({ ref: j.ref })
+    }
+    const hearQuick = (text: string, final: boolean) => {
+      const t = cleanWords(text).text.replace(/\bvers(?:es?)?\s*(?=\d)/gi, 'verse ') // Chrome writes "vers7" at times
+      if (!alive || !t || quietly.current) return
+      if (quickOnly < wrote || Date.now() - quickAt > 1500) quickOnly = Date.now()
+      quickAt = Date.now(); words = t; setInterim(t); unheard = [] // heard, by this ear: said again in a new session it would be done twice
+      quickTurn().on ??= where()
+      // Bibles read online: the chapter is fetched as soon as it's named, so it's there when the verse is.
+      const ch = findRefsAt(t).at(-1)?.ref.replace(/:.*/, '')
+      if (ch && ch !== fetched) { fetched = ch; const c = readRef(ch); if (c) currentTranslation().then(tr => (tr.offline ? null : chapter(tr.id, c.book.id, c.ch))).catch(() => {}) }
+      join(t)
+      const acted = readQuick(t, final), v = cb.current.view?.()
+      if (acted || followSong(t) || Date.now() - sang < SONG) return
+      if (!v || v.kind === 'song' || !followReader(t.split(/\s+/).slice(-40).join(' '), v.slides, v.index, otherVersions(v)).reading) quoteLive(t) // what's read from the screen isn't a new quote
+      // Asked for in other words ("the part where…"): the AI is asked now, a second before Gemini's text is ready.
+      if (final && asking(t)) { const turn = quickTurn(); turn.text = t; think(turn) }
     }
     const pcm = (a: Float32Array) => {
       const b = new Int16Array(a.length)
@@ -402,7 +471,7 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
     const send = (a: Float32Array) => ws?.send(JSON.stringify({ realtimeInput: { audio: { data: pcm(a), mimeType: `audio/pcm;rate=${RATE}` } } }))
     const goLive = async (tries = 0): Promise<void> => {
       try {
-        const res = await fetch(AI_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: true, turns: 'manual', words: names(cb.current.view?.(), sermon) }), signal: AbortSignal.timeout(10_000) })
+        const res = await fetch(AI_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: true, turns: 'manual', words: names(cb.current.view?.(), sermon) }), signal: AbortSignal.timeout(tries ? 4000 : 8000) })
         const { token, setup } = (await res.json()) as { token?: string; setup?: unknown }
         if (!token || !alive) throw new Error('no pass')
         const sock = new WebSocket(`wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(token)}`)
@@ -413,6 +482,7 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
           const m = JSON.parse(typeof e.data === 'string' ? e.data : await (e.data as Blob).text())
           if (m.setupComplete) {
             clearTimeout(stuck); streaming = true; setReady(true); tries = 0
+            setError(e => (e === NETWORK || e === BUSY ? '' : e))
             turn(true); turnAt = Date.now(); said = ''; spoke = true; repeats = 0; loud = 0; held = undefined; talk = 0; wrote = Date.now()
             for (const b of buf) send(b) // what was said while connecting
             lag = size
@@ -426,16 +496,18 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
             if (!spoke) repeats = live.text.trim().split(/\s+/).length
             const t = own(live.text)
             if (!t) return
-            if (t !== said) { wrote = Date.now(); talk = 0 } // it repeats unchanged words while waiting
-            setInterim(t); said = t
+            if (t !== said) { if (geminiOnly < quickAt || Date.now() - wrote > 1500) geminiOnly = Date.now(); wrote = Date.now(); talk = 0; unheard = [] } // it repeats unchanged words while waiting
+            if (Date.now() - quickAt > 4000) setInterim(t)
+            said = t
             now.on ??= where(); now.text = t
             if (quietly.current) return
             if (!followSong(t) && Date.now() - sang > SONG && !readAlong(t)) quoteLive(t.split(/\s+/).slice(Math.max(0, readTo - 2)).join(' ')) // hymns quote scripture: not while singing; and what was read from the screen isn't a new quote
             // A word after the reference means it's complete ("John 3:16 now…"): put it up at once. Otherwise wait for the words to settle.
             const w = (tail && tail + ' ') + t
+            if (w !== wordsG) { wordsG = w; atG = Date.now() }
             early(w.replace(/\s*\S+\s*$/, ''))
             early(w) // a chapter with the word after it complete
-            clearTimeout(settle); settle = window.setTimeout(() => early(w, true), 400)
+            clearTimeout(settle); settle = window.setTimeout(() => { early(w, true); moveNow(t) }, 400)
           }
         }
         const lost = () => {
@@ -446,26 +518,32 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
           // What was being said isn't lost: its words are used, and sound held back goes into the next session.
           if (ending) ending()
           else if (said) { const t = said; said = ''; heard(cleanWords(t).text) }
+          if (Date.now() - wrote > 2000) for (const b of unheard) { buf.push(b); size += b.length }
+          unheard = []
           if (held) { for (const b of held) { buf.push(b); size += b.length } held = undefined }
           if (wasOn) goLive(); else setTimeout(() => { if (alive && !ws) goLive() }, Math.min(1000 * (tries + 1), 10_000)) // turned away: not again at once
         }
+        drop = lost
         sock.onclose = lost // sessions end after 10 minutes: start the next one
       } catch {
         if (!alive) return
+        // Say whose fault it is, so nobody blames the app for the network, or the network for a busy service.
+        if (!modelReady) online().then(ok => { if (alive && !streaming && (!ok || tries >= 2)) setError(e => (!e || e === NETWORK || e === BUSY ? (ok ? BUSY : NETWORK) : e)) })
         if (tries < 2) { await new Promise(r => setTimeout(r, 1500)); return goLive(tries + 1) }
         busy = false; setReady(true) // the live transcriber can't be reached: send pieces of speech instead
-        setTimeout(() => { if (alive && !streaming) goLive() }, 20_000) // and try it again, so it doesn't stay asleep
+        setTimeout(() => { if (alive && !streaming) goLive() }, 5000) // and try it again, so it doesn't stay asleep
       }
     }
     if (cloud()) goLive()
     // The word index is built now, not mid-quote. The KJV serves both; another offline Bible is added after it.
     offlineBible('KJV').then(async k => {
+      kjv = k
       if (k) { await prepareBible(k, true); await prepareBible(k, false) }
       const tr = await currentTranslation(), own = tr.offline && tr.id !== 'KJV' ? await offlineBible(tr.id) : undefined
       if (own && alive) await prepareBible(own, true)
     })
 
-    function piece(d: Float32Array) {
+    function piece(d: Float32Array, voice = true) {
       soundAt = Date.now()
       if (streaming) {
         let s = 0
@@ -477,11 +555,15 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
         hush = quiet ? hush + 1 : 0
         if (!quiet) spoke = true
         if (held) return void held.push(d)
-        taken.push(d); if (rms > 0.02) voiced++
-        if (rms > 0.02) talk += d.length // sound, after levelling
-        if (Date.now() - wrote > 8000 && talk > RATE * 3 && Date.now() - woke > 30_000) { woke = Date.now(); talk = 0; ws?.close() } // closing starts a new session
+        taken.push(d); if (voice && rms > 0.02) { voiced++; talk += d.length }
+        // The ears watch each other: words from one, while the other writes nothing for seconds, mean the other is stuck.
+        const t = Date.now(), last = Math.max(wrote, quickAt)
+        if (t - last > 3000 && talk > RATE && t - probed > 5000) probe()
+        const behind = quickOnly > wrote && quickAt - quickOnly > 2500 && t - quickOnly > 4000
+        if ((behind && t - woke > 12_000) || (t - wrote > 8000 && talk > RATE * 3 && t - woke > 30_000)) { woke = t; talk = 0; drop(); return piece(d, voice) } // starts a new session, and this sound waits for it
+        if (quickAt && geminiOnly > quickAt && wrote - geminiOnly > 2500 && t - nudged > 12_000) { nudged = t; ear.again() }
         if (lag > 0 && hush >= 2 && rms < loud * 0.2) lag -= d.length // only a real pause, never a soft syllable
-        else send(d)
+        else { send(d); unheard.push(d); if (unheard.length > 195) unheard.shift() } // 25 s
         if (long > 10_000 || (long > 1000 && hush >= 4 && Date.now() - wrote > 1200)) { hush = 0; endTurn() }
         return
       }
@@ -496,13 +578,23 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
       // Shorter ones would also use up the free limit (15 a minute) at once.
       if (cloud() ? (size > RATE * 3 && quiet > RATE * 0.3) || size > RATE * 6 : (size > RATE * 3 && quiet > RATE * 0.3) || size > RATE * 8) flush()
     }
-    src.connect(node)
-    node.connect(ctx.destination)
+    src.connect(rumble).connect(node)
+    const still = new GainNode(ctx, { gain: 0 }), levelled = ctx.createMediaStreamDestination()
+    node.connect(still).connect(ctx.destination) // keeps it running, unheard
+    node.connect(levelled)
+    const ear = quickEar(levelled.stream.getAudioTracks()[0], hearQuick)
 
     // The brain: asked when a stretch of speech ends (once each: the free limit is 500 a day), with the last minute of speech and what's been on screen,
     // so it understands requests in any words, spread over pauses ("Genesis 3"… "from five") or pointing back ("the one before").
-    const slowOnes = new Set<number>()
+    /** The last scripture said in these words is up, and nothing was asked after it: a slow answer could only pull the screen back. */
+    const settledBy = (turn: Turn) => {
+      const last = findRefsAt(turn.text).filter(x => x.ref.includes(':')).at(-1), base = last?.ref.replace(/-\d+$/, '')
+      return !!last && !asking(last.after) && (!!turn.put?.some(p => p.replace(/-\d+$/, '') === base) || quickRefs.some(x => x.r === base && Date.now() - x.at < 15_000))
+    }
+    /** Only "give me the next verse" or the like, with a passage up: that's done already, and the AI would move on a second time. */
+    const justMove = (t: string) => !!current && !!findMove(t) && t.trim().split(/\s+/).length <= 6 && !/\b(?:no|not|don['’]?t)\b/i.test(t)
     const think = async (turn: Turn, audio?: Float32Array, must = false) => {
+      if (!audio && (settledBy(turn) || justMove(turn.text))) return
       if (quietly.current) return
       const key = wordsKey(turn.text)
       // Not while a song is being sung: hymns quote scripture.
@@ -510,10 +602,9 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
       turn.asked = key
       const n = ++asks
       const body = JSON.stringify({ brain: { ...question(turn, turns, passages, (await currentTranslation()).code, sermon, cb.current.view?.()), audio: audio && wavBase64(audio) } })
-      const began = Date.now(), slow = window.setTimeout(() => { slowOnes.add(n); setLooking(true) }, 2400)
+      const began = Date.now()
       // Over when fuller words of the same sentence were answered, something said later or someone's hand moved the screen.
       const over = () => !alive || quietly.current || (turn.answered ?? 0) > n || (actor && actor.at > turn.at) || handAt.current > began
-      try {
         // The preacher may be waiting, so it never gives up: the helper keeps adding models until one answers, and if none does it's asked again, for half a minute at most.
         let out: Decision | undefined
         for (let wait = 500; !out && !over() && asks - n <= 5 && Date.now() - began < 30_000; wait = Math.min(wait * 2, 4000)) {
@@ -523,6 +614,8 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
         // An answer goes up as soon as it's here. It never waits for newer questions: a preacher who keeps talking always has one open,
         // so the verse would never show. A newer answer simply replaces it, and one already up is never undone by an older one (over).
         if (!out || over()) return
+        const named = findRefs(turn.text)
+        if (out.ref && named.includes(out.ref) && named.at(-1) !== out.ref) return // a later scripture was said since
         const late = Date.now() - began > 12_000 && asks > n // they went on talking for long: it waits in Preview instead of cutting in
         turn.answered = n
         if (out.heard && !FAKE.test(out.heard)) {
@@ -530,8 +623,8 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
           turn.text = heard // what was meant, for later questions
           setInterim(t => (t && wordsKey(t) === wordsKey(was) ? heard : t)) // and on the bar, while those words are still up
         }
+        turn.sorted = out.action !== 'none'
         await follow(out, turn, late)
-      } finally { clearTimeout(slow); slowOnes.delete(n); if (!slowOnes.size || !alive) setLooking(false) }
     }
     // Following the sermon: about once a minute the AI brings its notes up to date (topic, story, point) and names the passages it expects,
     // so the brain knows what "the father ran to him" is about, and those verses are recognised from fewer words.
@@ -584,8 +677,8 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
       const m = e.data
       if (!alive) return
       if (m.type === 'loading') return
-      if (m.type === 'ready') { busy = false; setReady(true); return flush() }
-      if (m.type === 'error') { busy = false; worker = undefined; return setError(OFFLINE) } // the offline model's first download needs the internet
+      if (m.type === 'ready') { busy = false; setReady(true); setError(e => (e === NETWORK || e === BUSY ? '' : e)); return flush() } // the one on this computer hears now
+      if (m.type === 'error') { busy = false; worker = undefined; return setError(NETWORK) } // the offline model's first download needs the internet
       busy = false
       await heard(m.text)
       flush()
@@ -594,7 +687,7 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
     const heard = async (text: string, aiVerses: string[] = [], sound?: Float32Array) => {
       text = cleanWords(text.trim()).text
       const turn = now
-      now = { at: Date.now(), text: '' }
+      now = next ?? { at: Date.now(), text: '' }; next = undefined
       if (!text || NOISE.test(text)) { if (sound) { turn.on ??= where(); turns.push(turn); think(turn, sound) } return }
       turn.text = text; turn.on ??= where()
       turns.push(turn); if (turns.length > 30) turns.shift()
@@ -610,6 +703,7 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
       const tail = `${before.split(/\s+/).slice(-6).join(' ')} ${text}`
       const old = findRefs(before.split(/\s+/).slice(-6).join(' '))
       const show = (r: string) => {
+        if (stale(r, text)) return
         const p = /^(.+?) (\d+)(?::(\d+))?/.exec(r)
         const was = current
         if (p) current = { book: p[1], ch: +p[2], v: p[3] ? +p[3] : 1 }
@@ -622,21 +716,24 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
       const cut = findRefsAt(tail).filter(x => !x.ref.includes(':') && more.test(x.after)).map(x => x.ref)
       // Google's text for a turn can come after the verse in it was already put up from the running words: not again,
       // or a "next verse" said since would be undone ("Jeremiah 6:13" up early, "Jeremiah 6:13-14" in the late text).
-      const ref = findRefs(tail).filter(r => !old.includes(r) && !cut.includes(r) && !(r.includes(':') && already(turn, r, text))).find(r => r !== at && !(current && r === `${current.book} ${current.ch}` && (findRefs(tail).some(x => x.startsWith(`${r}:`)) || already(turn, r, text))))
-      const move = !ref ? findMove(text) : undefined
+      const newest = findRefs(tail).at(-1) ?? '' // with a newer passage said after it, an earlier one is old news
+      const ref = findRefs(tail).filter(r => (r === newest || r.startsWith(`${newest}:`)) && !old.includes(r) && !cut.includes(r) && !(r.includes(':') && already(turn, r, text))).find(r => r !== at && !(current && r === `${current.book} ${current.ch}` && (findRefs(tail).some(x => x.startsWith(`${r}:`)) || already(turn, r, text))))
+      // The "verse 16" of a whole reference ("John 3 verse 16") isn't a command to the passage that's up: only what's said after it can be.
+      let move = !ref ? findMove(findRefsAt(text).filter(x => x.ref.includes(':')).at(-1)?.after ?? text) : undefined
+      const same = move && JSON.stringify(move), late = quickMoves.filter(x => x.m === same && Date.now() - x.at < 12_000), quick = late.find(x => x.turn === turn) ?? late[0]
+      if (quick) { // done already, as it was said
+        quickMoves.splice(0, quickMoves.length, ...quickMoves.filter(x => (quick.turn === turn ? x.turn !== turn : x !== quick)))
+        if (quick.turn !== turn) { turn.on = quick.on; turn.did ??= quick.r }
+        move = undefined
+      }
       const view = sync() // a passage picked by hand (not heard) still answers "next" and "verse 7"
       const said = aiVerses.map(v => findRefs(v)[0]).find(r => r && r !== at && fresh(r))
       const wasReading = readNow, unreadPart = text.split(/\s+/).slice(Math.max(0, readTo - 2)).join(' ')
       const following = Date.now() - sang > SONG && readAlong(text, true)
       if (ref) { named = { ref, at: Date.now() }; sang = 0; show(ref) }
       else if (move && 'act' in move) { mark(move.act === 'clear' ? 'Cleared' : 'Shown'); turn.did = move.act; actor = turn; cb.current.onAct?.(move.act) }
-      else if (move && current) {
-        if ('chapter' in move || 'chapterStep' in move) show(`${current.book} ${'chapter' in move ? move.chapter : Math.max(1, current.ch + move.chapterStep)}:1`)
-        else {
-          const v = 'step' in move ? Math.max(1, current.v + move.step) : move.verse
-          show(`${current.book} ${current.ch}:${v}${'to' in move && move.to && move.to > v ? `-${move.to}` : ''}`)
-        }
-      }
+      else if (quick) { /* moved already */ }
+      else if (move && current) show(moved(move, current))
       else if (move && 'step' in move && view && !current) { // "next slide" with slides or a song up
         const i = view.index + move.step
         if (i >= 0 && i < view.slides.length) { turn.did = `slide ${i + 1}`; actor = turn; mark(`Slide ${i + 1}`); cb.current.onSlide?.(view.id, i) }
@@ -651,7 +748,7 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
           || loosely(wasReading ? unreadPart : text, await offlineBible('KJV'))
         if (q && !keepsNamed(named, q, turn) && fresh(q)) show(q) // not again if it went up while being said
       }
-      if (!following || ref || move) think(turn, sound, !!move && !current && !!view) // "the second verse" of a song or slides: only the AI knows where that is
+      if (!turn.sorted && (!following || ref || move)) think(turn, sound, !!move && !current && !!view) // "the second verse" of a song or slides: only the AI knows where that is
       if (Date.now() - sang > SONG) unread = `${unread} ${text}`.trim().slice(-4000)
       study()
     }
@@ -663,7 +760,7 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
       window.removeEventListener('offline', onOffline); window.removeEventListener('online', onOnline)
       removeEventListener('pointerdown', wake); removeEventListener('keydown', wake)
       clearInterval(guard); document.removeEventListener('visibilitychange', stayOn); lock?.release().catch(() => {})
-      node.disconnect(); src.disconnect()
+      ear.stop(); node.disconnect(); src.disconnect()
       ctx.close().catch(() => {})
       stream.getTracks().forEach(t => t.stop())
       worker?.removeEventListener('message', onMessage)
@@ -671,9 +768,9 @@ export function useListener({ onVerse, onAct, onTranslation, here, view, onSlide
       sock?.close(1000)
     }
     if (gone) return close()
-    stop.current = () => { close(); setStatus('off'); setLevel(0); setInterim(''); setLooking(false) }
+    stop.current = () => { close(); setStatus('off'); setLevel(0); setInterim('') }
   }, [refreshDevices, test])
 
   useEffect(() => () => stop.current(), [])
-  return { status, error, lines, devices, level, ready, interim, looking, start, stop: () => { if (!test) { localStorage.removeItem('sc1:listenOn'); stopRec(); feed() } stop.current() } }
+  return { status, error, lines, devices, level, ready, interim, start, stop: () => { if (!test) { localStorage.removeItem('sc1:listenOn'); stopRec(); feed() } stop.current() } }
 }

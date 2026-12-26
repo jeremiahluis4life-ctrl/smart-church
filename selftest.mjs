@@ -5,7 +5,8 @@ import { cantShow, videoLink } from './src/video.ts'
 import { findLink } from './api.mjs'
 import { nameCameras } from './src/camera.ts'
 import { sortNets } from './api.mjs'
-import { chunks, pack, reader, unpack } from './stream.mjs'
+import net from 'node:net'
+import { chunks, pack, reader, streamer, unpack } from './stream.mjs'
 { // streaming: what is written can be read back, in any size of pieces, also after 4.6 hours when the time gets longer
   assert.deepEqual(unpack(pack('connect', 1, { app: 'live2', ok: true }, null)), ['connect', 1, { app: 'live2', ok: true }, null])
   const got = [], read = reader((type, body) => got.push([type, body.length])), big = Buffer.alloc(10_000, 7)
@@ -16,11 +17,18 @@ import { chunks, pack, reader, unpack } from './stream.mjs'
 { const v4 = address => [{ family: 'IPv4', internal: false, address }]; assert.deepEqual(sortNets({ 'vEthernet (WSL)': v4('172.30.0.1'), 'Ethernet 3': v4('172.20.10.2'), 'Wi-Fi 2': v4('192.168.1.5'), lo: [{ family: 'IPv4', internal: true, address: '127.0.0.1' }] }).map(n => n.ip), ['192.168.1.5', '172.20.10.2', '172.30.0.1']) }
 assert.deepEqual(nameCameras([{ kind: 'videoinput', deviceId: 'a', label: 'HP HD Webcam (04f2:b5d5)' }, { kind: 'audioinput', deviceId: 'b', label: 'Mic' }, { kind: 'videoinput', deviceId: 'c', label: 'USB Video' }, { kind: 'videoinput', deviceId: 'd', label: 'USB Video' }]).map(c => c.name), ['HP HD Webcam', 'USB Video', 'USB Video 2'])
 assert.deepEqual(nameCameras([{ kind: 'videoinput', deviceId: '', label: '' }]), [], 'names are hidden until a camera was allowed')
-import { makeTitle, TITLE_BG, TITLE_MAX, titlePresets, describeTheme, formatDuration, importSongText, linesToText, lyricsToSlides, maskDuration, parseDuration, seedSongs, songSlides } from './src/data.ts'
+import { overParts, makeTitle, TITLE_BG, TITLE_MAX, titlePresets, describeTheme, formatDuration, importSongText, linesToText, lyricsToSlides, maskDuration, parseDuration, seedSongs, songSlides } from './src/data.ts'
 import { apiVerses, BOOKS, CHAPTERS, findBooks, parseRef, passage, searchIn } from './src/bible.ts'
 import { importBible } from './src/bibleImport.ts'
 import { findMove, findQuoted, findLoose, findRefs, findSong } from './src/spot.ts'
 
+{ // words over a camera: short ones stay whole, long ones lose no word and no part is a lonely scrap
+  assert.deepEqual(overParts('Jesus wept.'), ['Jesus wept.'])
+  assert.deepEqual(overParts('a\nb\nc\nd\ne\nf'), ['a\nb\nc', 'd\ne\nf'])
+  const esther = 'Then were the king’s scribes called at that time in the third month, that is, the month Sivan, on the three and twentieth day thereof; and it was written according to all that Mordecai commanded unto the Jews, and to the lieutenants, and the deputies and rulers of the provinces which are from India unto Ethiopia, an hundred twenty and seven provinces, unto every province according to the writing thereof, and unto every people after their language, and to the Jews according to their writing, and according to their language.'
+  const p = overParts(esther)
+  assert.equal(p.join(' '), esther); assert.ok(p.length === 3 && p.every(x => x.length <= 240 && x.length > 60), p.map(x => x.length).join())
+}
 const grace = seedSongs[0].lyrics
 assert.equal(lyricsToSlides(grace).length, 4)
 assert.equal(lyricsToSlides(grace)[0].label, 'Verse 1')
@@ -191,6 +199,52 @@ for (const [said, ref] of [['go to Luke 3, the seventh verse', 'Luke 3:7'], ['Lu
   assert.equal(findLoose('Matthew 7 verse 3. Is it supposed to open it immediately or wait?', kjv, luke), null)
   assert.equal(findLoose('like men who wait for their master to return from the wedding', kjv, luke), 'Luke 12:36') }
 assert.equal(findMove('can we have the last verse of that chapter'), undefined, 'the last verse of a chapter is not "previous verse"')
+{ // "John 3 verse 16. Please turn to Romans 8:28" said a moment ago holds no command; "John 3:16 next verse" does
+  const { findRefsAt } = await import('./src/spot.ts'), rest = t => findMove(findRefsAt(t).filter(x => x.ref.includes(':')).at(-1)?.after ?? t)
+  assert.ok(!rest('John chapter 3 verse 16. Please turn with me to Romans 8:28.')); assert.ok(!rest('Deuteronomy 6 verse 5, that you shall love. 1 Corinthians chapter 13 verse 4 that love is patient.'))
+  assert.deepEqual(rest('John 3:16. Next verse.'), { step: 1 })
+}
+{ // The quick ear: acts once, at the right moment, on words that are still growing
+  const { quickReader, mayGrow } = await import('./src/quick.ts'), wait = ms => new Promise(r => setTimeout(r, ms))
+  const run = async (steps, len = 40) => { const out = [], read = quickReader(a => out.push(a.ref ?? JSON.stringify(a.move)), () => len); for (const x of steps) typeof x === 'number' ? await wait(x) : read(x.replace(/!$/, ''), x.endsWith('!')); return out }
+  assert.ok(mayGrow(2, 39) && mayGrow(20, 39) && !mayGrow(16, 36) && !mayGrow(5, 12))
+  assert.deepEqual(await run(['turn to Romans 8', 'turn to Romans 8:2', 40, 'turn to Romans 8:28', 'turn to Romans 8:28!']), ['Romans 8:28'], 'no wrong verse on the way')
+  assert.deepEqual(await run(['John Chapter 3 verse', 'John Chapter 3 verse 16', 'John Chapter 3 verse 16 for God', 'John Chapter 3 verse 16 for God so!']), ['John 3:16'])
+  assert.deepEqual(await run(['Paul wrote infest quarantines chapter 13 verse', 'Paul wrote infest quarantines chapter 13 verse for', 330]), [], 'a misheard book moves nothing')
+  assert.deepEqual(await run(['Isaiah 53:5', 330, 'Isaiah 53:5!']), ['Isaiah 53:5'], 'settled')
+  assert.deepEqual(await run(['1 Corinthians chapter 13 verse for that', '1 Corinthians chapter 13 verse for that love is!']), ['1 Corinthians 13:4'])
+  assert.deepEqual(await run(['give me the next vers', 'give me the next verse', 'give me the next verse!', 'next verse', 'next verse!']), ['{"step":1}', '{"step":1}'], 'twice said, twice moved')
+  assert.deepEqual(await run(['next', 'next Sunday we', 'next Sunday we will meet here!']), [], 'not a command')
+  assert.deepEqual(await run(['next', 'next!']), ['{"step":1}'])
+  assert.deepEqual(await run(['open John chapter 3', 550, 'open John chapter 3!', 'verse 16', 'verse 16!']), ['John 3', '{"verse":16}'])
+  assert.deepEqual(await run(['John 3:16 next verse', 'John 3:16 next verse!']), ['John 3:16', '{"step":1}'])
+  assert.deepEqual(await run(['a new chapter 3 in your life', 550, 'a new chapter 3 in your life!']), [])
+}
+{ // An earlier passage doesn't come back by itself
+  const { comesBack } = await import('./src/brain.ts'), b = (words, up = 'Mark 5', ago = 6000) => comesBack(100_000 - ago, 'Luke 5:17', up, words, 100_000)
+  assert.ok(b('Luke 5:17 the Bible tells us even as he taught anytime people go example mark five'))
+  assert.ok(!b('let us go back to Luke 5:17')); assert.ok(!b('Luke 5:17', 'Luke 5')); assert.ok(!b('Luke 5:17', 'Mark 5', 20_000)); assert.ok(!comesBack(undefined, 'Luke 5:17', 'Mark 5', 'Luke 5:17'))
+}
+{ // The two ears together
+  const { joinEars, misheardTeen } = await import('./src/quick.ts'), j = (g, q, n = 44) => joinEars(g, q, () => n)?.ref
+  assert.equal(j('again unto Samuel at Shiloh. Mark', '12 verse 30'), 'Mark 12:30'); assert.equal(joinEars('Shiloh. Mark', '12 verse 30', () => 44).grow, true)
+  assert.equal(j('from scriptures. 1 Samuel 3', 'for somewhere 3:21', 21), '1 Samuel 3:21')
+  assert.equal(j('So Psalm 107 verse', "so is someone who's seven verse 17"), 'Psalm 107:17')
+  assert.equal(j('In Luke chapter 5', '5:7'), undefined, 'seventeen heard as seven')
+  assert.equal(j('Mark 12', '4 verse 30'), undefined); assert.equal(j('he told Mark about it', '12 verse 30'), undefined); assert.equal(j('John 3 verse 16', '3 verse 17'), undefined, 'complete already')
+  assert.ok(misheardTeen('Luke 5:17', 'Luke 5:7') && misheardTeen('Romans 8:28', 'Romans 8:8') && !misheardTeen('Romans 8:28', 'Romans 8:2') && !misheardTeen('Luke 5:17', 'Luke 5:18') && !misheardTeen('Luke 5:17', 'Luke 6:7'))
+  assert.equal(j('So Psalm', 'seven verse 17'), undefined, 'a hundred and seven heard as seven')
+  assert.equal(j('Mark', '12 verse 60'), undefined, 'no such verse')
+}
+{ // The level the AI hears: quiet and dropping voices come up, silence doesn't, nothing clips
+  const { LEVEL } = await import('./src/level.ts'); let Tap; const old = globalThis.AudioWorkletProcessor
+  globalThis.AudioWorkletProcessor = class { port = { postMessage: () => {} } }; new Function('registerProcessor', LEVEL)((_, c) => { Tap = c }); globalThis.AudioWorkletProcessor = old
+  const tap = new Tap(), rms = (loud, noise, s) => { let e = 0, n = 0, top = 0; for (let b = 0; b < s * 125; b++) { const on = b % 40 < 28, i = Float32Array.from({ length: 128 }, (_, k) => (on ? loud * Math.sin(k / 4 + b) : 0) + noise * (Math.random() - .5)), o = new Float32Array(128); tap.process([[i]], [[o]]); if (b > s * 125 - 125 && on) for (const x of o) { e += x * x; n++; top = Math.max(top, Math.abs(x)) } } return [Math.sqrt(e / n), top] }
+  assert.ok(rms(0.5, 0.0005, 3)[0] > 0.2)
+  assert.ok(rms(0.01, 0.0005, 3)[0] > 0.12, 'a voice that drops 50 times is back within 3 s')
+  assert.ok(rms(0.9, 0.0005, 2)[1] <= 1, 'a shout is not clipped')
+  assert.ok(rms(0, 0.002, 6)[0] < 0.08, 'an empty hall stays quiet')
+}
 { // The AI brain: what gets asked, what gets cut, how answers are read
   const { cleanWords, plain, worthAsking, wordsKey, readRef, question } = await import('./src/brain.ts')
   assert.deepEqual(cleanWords('Not that one. जी, याद तो भी है।'), { bad: true, text: 'Not that one.' }, 'words in another script are cut')
@@ -330,6 +384,17 @@ console.log('hymnal ok')
   while (!/"after"/.test(text)) text += new TextDecoder().decode((await reader.read()).value)
   assert.ok(!/"old"/.test(text), 'stale presenter resend ignored')
   assert.ok(Math.abs(Date.now() - +/"now":(\d+)/.exec(text)?.[1]) < 5000, 'the relay sends its own time, for devices whose clock is wrong')
+  { // a second computer asks for a picture: the presenter is asked once, and only then may it hand it over
+    const url = base.replace('live', 'media?id=pic1'), give = (h = { 'x-smat': '1' }) => fetch(url, { method: 'POST', headers: { 'content-type': 'image/png', ...h }, body: 'abcdef' })
+    assert.equal((await give()).status, 403, 'nobody asked for it')
+    const waiting = fetch(url), more = fetch(url, { headers: { range: 'bytes=2-3' } })
+    while (!/event: want\ndata: {"id":"pic1"}/.test(text)) text += new TextDecoder().decode((await reader.read()).value)
+    assert.equal((await give({})).status, 403, 'another website can’t')
+    assert.equal((await give()).status, 200)
+    assert.equal(await (await waiting).text(), 'abcdef')
+    const part = await more; assert.equal(part.status, 206); assert.equal(await part.text(), 'cd')
+    assert.equal((await fetch(base.replace('live', 'media?id=../x'))).status, 400)
+  }
   reader.cancel(); srv.close()
   console.log('relay ok')
 }
@@ -392,4 +457,36 @@ console.log('hymnal ok')
   const { readFileSync } = await import('node:fs'), src = f => readFileSync(new URL(`./src/${f}`, import.meta.url), 'utf8')
   const ids = [...src('motion.tsx').matchAll(/id: '(\w+)'.*c: \['#/g)].map(m => m[1]), pics = src('shaders.ts')
   if (ids.length !== 36 || ids.some(id => !pics.includes(`\n  ${id}: \`vec3`) && !new RegExp(`\\n  ${id}: \`float|\\n  ${id}: \`vec3`).test(pics))) throw Error('a background has no picture')
+}
+{ // a site that says yes after the first whole picture still starts on it, not on the next one (seconds of black)
+  const got = []
+  const site = net.createServer(c => {
+    let hand = Buffer.alloc(0), read
+    const answer = (...v) => c.write(chunks(3, 20, 0, 0, pack(...v)))
+    c.on('error', () => {})
+    c.on('data', d => {
+      if (read) return read(d)
+      hand = Buffer.concat([hand, d])
+      if (hand.length === 1537) c.write(Buffer.alloc(3073, 3))
+      if (hand.length < 3073) return
+      read = reader((type, body) => {
+        if (type === 9) return got.push(body[0])
+        if (type !== 20) return
+        const [name, n] = unpack(body)
+        if (name === 'connect') answer('_result', 1, null, {})
+        if (name === 'createStream') answer('_result', n, null, 1)
+        if (name === 'publish') setTimeout(() => answer('onStatus', 0, null, { level: 'status', code: 'NetStream.Publish.Start' }), 200)
+      })
+      read(hand.subarray(3073))
+    })
+  })
+  await new Promise(r => site.listen(0, '127.0.0.1', r))
+  process.env.SC_RTMP = `rtmp://127.0.0.1:${site.address().port}/live2`
+  const s = streamer(), id = 'selftest-1', part = (kind, ts) => { const b = Buffer.alloc(13, 1); b[0] = kind; b.writeUInt32BE(ts, 1); b.writeUInt32BE(4, 5); return b }
+  assert.ok(s.start({ id, sites: { youtube: 'made-up-key' }, format: { width: 640, height: 360, fps: 30, bitrate: 1e6 } }))
+  s.feed(id, Buffer.concat([part(3, 0), part(0, 0), part(1, 0), part(4, 10), part(2, 33)]), 0)
+  for (let i = 0; i < 60 && got.length < 3; i++) await new Promise(r => setTimeout(r, 50))
+  assert.deepEqual(got, [0x17, 0x17, 0x27]) // the setup, the whole picture, the change after it
+  s.stop(); site.close(); delete process.env.SC_RTMP
+  console.log('stream start ok')
 }

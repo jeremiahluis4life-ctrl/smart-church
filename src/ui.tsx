@@ -354,3 +354,9 @@ export function Preloader({ steps }: { steps: boolean[] }) {
     </div>
   )
 }
+
+/** Puts a small panel under its button, kept inside the window. */
+export const under = (btn: HTMLElement | null, box: HTMLElement, width = 300) => {
+  const r = btn?.getBoundingClientRect() ?? new DOMRect(), w = Math.min(width, innerWidth - 24)
+  Object.assign(box.style, { width: `${w}px`, left: `${Math.max(12, Math.min(innerWidth - w - 12, r.right - w))}px`, top: `${r.bottom + 8}px`, maxHeight: `${innerHeight - r.bottom - 20}px` })
+}

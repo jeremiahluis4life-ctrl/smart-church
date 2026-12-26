@@ -1,11 +1,11 @@
 // What the AI hears, in the top bar beside its button so it never covers the lineup: a sound wave and the sentence being heard, nothing else.
 import { useEffect, useRef } from 'react'
-import type { useListener } from './listening'
+import { NETWORK, type useListener } from './listening'
 import { Icon } from './icons'
 import { Alert } from './ui'
 
 export function ListenPanel({ listener, hidden, setHidden }: { listener: ReturnType<typeof useListener>; hidden: boolean; setHidden: (v: boolean) => void }) {
-  const { error, lines, level, ready, interim, looking } = listener
+  const { error, lines, level, ready, interim } = listener
   // The words being heard, in grey. A finished sentence only comes back (bright, with its tag) when it found a verse or song:
   // the cleaned-up text of a plain sentence is used in the background, never shown again.
   const last = lines.at(-1)
@@ -14,12 +14,12 @@ export function ListenPanel({ listener, hidden, setHidden }: { listener: ReturnT
   const find = last?.found && age < 7000 && (age < 2500 || !interim || interim === last.text) ? last : undefined
   return (
     <section className={`listen ${error ? 'is-error' : ''}`} aria-label="AI is listening" aria-live="polite">
-      {error ? <Alert key={error} icon="mic" text={error} />
+      {error ? <Alert key={error} icon={error === NETWORK ? 'wifiOff' : 'mic'} text={error} />
         : !ready ? <span className="listen__spin" role="status" aria-label="Starting to listen" />
         : <>
             {hidden ? null : find ? <p className="listen__line" key={find.id}>{tail(find.text)}<span className="listen__found">{find.found}</span></p>
-              : (interim || looking) && <p className="listen__line is-live">{tail(interim)}{looking && <span className="listen__found">Still looking…</span>}</p>}
-            {!hidden && (find || interim || looking) && <button type="button" className="listen__btn listen__hide" aria-label="Hide the words being heard" title="Hide the words" onClick={() => setHidden(true)}><Icon name="x" size={16} /></button>}
+              : interim && <p className="listen__line is-live">{tail(interim)}</p>}
+            {!hidden && (find || interim) && <button type="button" className="listen__btn listen__hide" aria-label="Hide the words being heard" title="Hide the words" onClick={() => setHidden(true)}><Icon name="x" size={16} /></button>}
             <button type="button" className="listen__btn" aria-label={hidden ? 'Show the words being heard' : 'Hide the words being heard'} title={hidden ? 'Show the words' : 'Hide the words'} onClick={() => setHidden(!hidden)}>
               <Wave level={level} />
             </button>

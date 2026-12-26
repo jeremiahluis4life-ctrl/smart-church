@@ -1,5 +1,5 @@
 /** Turns the live screen and its sound into H.264 and AAC and hands them to the local server. In a worker because a page's own timers slow down when another window covers it. */
-type Job = { id: string; video: ReadableStream<VideoFrame>; audio: ReadableStream<AudioData>; width: number; height: number; fps: number; bitrate: number; /** the website: where the helper is, and which sites */ relay?: { line: string; sites: Record<string, string> } }
+type Job = { id: string; video: ReadableStream<VideoFrame>; audio: ReadableStream<AudioData>; width: number; height: number; fps: number; bitrate: number; /** false: tried before going live, and it gave nothing */ chip: boolean; /** the website: where the helper is, and which sites */ relay?: { line: string; sites: Record<string, string> } }
 
 const parts: Uint8Array[] = []
 let level = 0
@@ -23,12 +23,31 @@ const plain = (b: Uint8Array) => {
 const setup = (d?: AllowSharedBufferSource) => d && (ArrayBuffer.isView(d) ? new Uint8Array(d.buffer as ArrayBuffer, d.byteOffset, d.byteLength) : new Uint8Array(d as ArrayBuffer)).slice()
 const fail = (e: unknown) => postMessage({ problem: e instanceof Error ? e.message : String(e) })
 
-onmessage = async ({ data: { id, video, audio, width, height, fps, bitrate, relay } }: MessageEvent<Job>) => {
+type Size = Pick<Job, 'width' | 'height' | 'fps' | 'bitrate'>
+const h264 = ({ width, height, fps, bitrate }: Size, chip: boolean): VideoEncoderConfig => ({ codec: 'avc1.4d0028', width, height, bitrate, framerate: fps, bitrateMode: 'constant', latencyMode: 'realtime', hardwareAcceleration: chip ? 'no-preference' : 'prefer-software', avc: { format: 'avc' } })
+
+/** Whether the video chip gives anything back. Tried before going live: found out during the stream, viewers get seconds of black. */
+const chipWorks = (size: Size) => new Promise<boolean>(done => {
+  const e = new VideoEncoder({ output: () => end(true), error: () => end(false) }), canvas = new OffscreenCanvas(size.width, size.height), g = canvas.getContext('2d')!
+  let n = 0
+  const feed = setInterval(() => {
+    if (n > 60) return end(false) // 2 s and nothing
+    g.fillStyle = `hsl(${n * 40} 60% 50%)`; g.fillRect(0, 0, size.width, size.height)
+    if (e.encodeQueueSize < 5) { const f = new VideoFrame(canvas, { timestamp: n * 1e6 / size.fps }); e.encode(f, { keyFrame: !n }); f.close() }
+    n++
+  }, 1000 / size.fps)
+  const end = (ok: boolean) => { clearInterval(feed); if (e.state !== 'closed') e.close(); done(ok) }
+  e.configure(h264(size, true))
+})
+
+onmessage = async ({ data }: MessageEvent<Job | { test: Size }>) => 'test' in data ? postMessage({ chip: await chipWorks(data.test).catch(() => false) }) : run(data)
+
+async function run({ id, video, audio, width, height, fps, bitrate, chip, relay }: Job) {
   const start = performance.now(), now = () => (performance.now() - start) * 1000
   const canvas = new OffscreenCanvas(width, height), g = canvas.getContext('2d', { alpha: false, willReadFrequently: true })! // in normal memory: pictures drawn on the graphics card can get stuck on their way to the encoder
 
   // The computer's video chip does this with little work, but some take the pictures and never give any back, or break off. Then the slower way, which always works.
-  let pictures: VideoEncoder, heard = 0, chip = true
+  let pictures: VideoEncoder, heard = 0
   const encoder = () => {
     const mine: VideoEncoder = new VideoEncoder({ error: e => { if (mine !== pictures) return; if (chip) slower(); else fail(e) }, output: (c, m) => {
       if (mine !== pictures) return
@@ -37,7 +56,7 @@ onmessage = async ({ data: { id, video, audio, width, height, fps, bitrate, rela
       if (d) put(0, c.timestamp, d)
       put(c.type === 'key' ? 1 : 2, c.timestamp, plain(bytes(c)))
     } })
-    mine.configure({ codec: 'avc1.4d0028', width, height, bitrate, framerate: fps, bitrateMode: 'constant', latencyMode: 'realtime', hardwareAcceleration: chip ? 'no-preference' : 'prefer-software', avc: { format: 'avc' } })
+    mine.configure(h264({ width, height, fps, bitrate }, chip))
     heard = performance.now()
     return mine
   }
@@ -51,11 +70,12 @@ onmessage = async ({ data: { id, video, audio, width, height, fps, bitrate, rela
   sound.configure({ codec: 'mp4a.40.2', sampleRate: 48000, numberOfChannels: 2, bitrate: 128_000 })
 
   // The screen only sends a picture when something moves; the sites want a steady number, so the newest one is drawn again.
-  let newest: VideoFrame | undefined
+  let newest: VideoFrame | undefined, seen = false
   void (async () => {
     const r = video.getReader()
     for (let f = await r.read(); !f.done; f = await r.read()) {
       const v = f.value
+      seen = true
       newest?.close()
       newest = undefined
       if (Math.abs(v.displayWidth / v.displayHeight - width / height) < 0.01) { newest = v; continue } // already the right shape: straight to the encoder, which is much less work
@@ -68,6 +88,7 @@ onmessage = async ({ data: { id, video, audio, width, height, fps, bitrate, rela
   })().catch(fail)
 
   const draw = setInterval(() => {
+    if (!seen && now() < 3e6) { heard = performance.now(); return } // nothing filmed yet: no black pictures first
     const n = Math.floor(now() * fps / 1e6)
     if (performance.now() - heard > 2500) { if (chip) slower(); else if (performance.now() - heard > 6000) { clearInterval(draw); return fail('this computer could not make the video') } }
     if (n <= shown || pictures.encodeQueueSize > 4 || pictures.state !== 'configured') return // a computer that can't keep up shows fewer pictures, on time

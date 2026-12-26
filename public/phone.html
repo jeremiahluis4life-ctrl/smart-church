@@ -41,7 +41,7 @@
   #zoom button{width:44px;height:36px;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;transition:color .2s}
   #zoom button::before{content:'';position:absolute;inset:-6px 0}
   #zoom [aria-pressed=true]{color:#000}
-  #keys{display:grid;grid-template-columns:repeat(3,76px);justify-content:center}
+  #keys{display:grid;grid-auto-flow:column;grid-auto-columns:min(76px,22vw);justify-content:center}
   .round{display:grid;justify-items:center;align-content:center;gap:6px;font-size:11px;font-weight:550;text-shadow:0 1px 3px #000}
   .round i{display:grid;place-items:center;width:50px;height:50px;border-radius:50%;box-shadow:inset 0 1px 1px rgb(255 255 255/.12),inset 0 -3px 5px rgb(0 0 0/.35);transition:transform .3s var(--spring)}
   .round:active i{transform:scale(.92)}
@@ -49,12 +49,12 @@
   #wide[hidden]{display:grid!important;visibility:hidden} /* keeps its place, so the lock never moves */
 
   /* Locked: only the lock is left, and it needs a short hold */
-  #zoom,#turn,#wide,#tools{transition:opacity .25s,background-color .25s,visibility .25s,transform .35s var(--spring)}
+  #zoom,#turn,#wide,#full,#tools{transition:opacity .25s,background-color .25s,visibility .25s,transform .35s var(--spring)}
   #lock .open,.is-locked #lock .shut{display:none}
   .is-locked #lock .open{display:block}
   .is-locked #tools{background:none;pointer-events:none}
   .is-locked #lock{pointer-events:auto}
-  .is-locked :is(#zoom,#turn,#wide){opacity:0;visibility:hidden;transform:scale(.9)}
+  .is-locked :is(#zoom,#turn,#wide,#full){opacity:0;visibility:hidden;transform:scale(.9)}
   #ring{position:absolute;inset:-4px;width:58px;height:58px;stroke-width:3;stroke-linecap:butt;transform:rotate(-90deg);stroke-dasharray:1 2;stroke-dashoffset:1.02;transition:stroke-dashoffset .2s ease-out}
   .is-locked #lock:active #ring{stroke-dashoffset:0;transition:stroke-dashoffset .6s linear}
 
@@ -65,7 +65,7 @@
     #zoom::before{top:auto;bottom:4px;height:40px;transform:translateY(calc(var(--i)*-40px))}
     #zoom button{height:40px}
     #zoom button::before{inset:0 -8px}
-    #keys{grid-template-columns:66px;grid-auto-rows:84px;align-content:center}
+    #keys{grid-auto-flow:row;grid-template-columns:66px;grid-auto-rows:min(84px,23vh);align-content:center}
     .is-on #card{padding-bottom:24px}
   }
   @media (prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition-duration:.01s!important}.is-locked #lock:active #ring{transition-duration:.6s!important}}
@@ -83,11 +83,12 @@
   <div id="keys">
     <button id="turn" class="round"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4L4 9M4 4.5V9h4.5M4 13a8 8 0 0 0 14.3 4l1.7-2M20 19.5V15h-4.5"/></svg></i><span>Flip</span></button>
     <button id="lock" class="round"><i><svg id="ring" viewBox="0 0 58 58" aria-hidden="true"><circle cx="29" cy="29" r="27" pathLength="1"/></svg><svg class="shut" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9.5" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 7.7-1.5"/></svg><svg class="open" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9.5" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></i><span>Lock</span></button>
+    <button id="full" class="round"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></svg></i><span>Full screen</span></button>
     <button id="wide" class="round" hidden><i><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="10" rx="2.5"/><path d="M7 7.5A6.5 6.5 0 0 1 17.5 4.5M18 1.5v3.5h-3.5"/></svg></i><span>Landscape</span></button>
   </div>
 </div>
 <script>
-  const $ = s => document.querySelector(s), video = $('video'), go = $('#go'), turn = $('#turn'), wide = $('#wide'), lock = $('#lock')
+  const $ = s => document.querySelector(s), video = $('video'), go = $('#go'), turn = $('#turn'), wide = $('#wide'), full = $('#full'), lock = $('#lock')
   // The tag at the top says how it's going; the note is only for something the person has to do.
   const note = t => { $('#note').textContent = t; $('#note').hidden = !t }
   const tag = t => { $('#tag').textContent = t; $('#tag').hidden = !t; $('#tag').classList.toggle('is-on', t === 'Connected') }
@@ -101,7 +102,7 @@
   let id; try { id = localStorage.getItem('sc-phone') } catch { /* private window */ }
   if (!id) { id = crypto.randomUUID?.() ?? String(Math.random()).slice(2); try { localStorage.setItem('sc-phone', id) } catch { /* private window */ } }
   const name = /iPad/.test(navigator.userAgent) ? 'iPad' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android phone' : 'Phone'
-  let stream, pc, face = 'environment', awakeLock, offer, linking = false, joined = false, win = null
+  let stream, pc, face = 'environment', awakeLock, offer, linking = false, joined = false, left = false, win = null
 
   const camera = async () => {
     stream?.getTracks().forEach(t => t.stop()) // a phone opens one camera at a time
@@ -135,7 +136,7 @@
   // Locked, a hand on the phone changes nothing. A short hold opens it again; a keyboard or screen reader opens it at once.
   let holding
   const locked = on => { document.body.classList.toggle('is-locked', on); $('#lock span').textContent = on ? 'Hold to open' : 'Lock' }
-  lock.onclick = e => { if (!document.body.classList.contains('is-locked')) { if (!lock.opened) locked(true) } else if (!e.detail) locked(false); lock.opened = false }
+  lock.onclick = e => { if (!document.body.classList.contains('is-locked')) { if (!lock.opened) { locked(true); fill() } } else if (!e.detail) locked(false); lock.opened = false }
   lock.onpointerdown = () => { lock.opened = false; if (document.body.classList.contains('is-locked')) holding = setTimeout(() => { locked(false); lock.opened = true; navigator.vibrate?.(15) }, 600) }
   lock.onpointerup = lock.onpointercancel = lock.onpointerleave = () => clearTimeout(holding)
   addEventListener('contextmenu', e => e.preventDefault())
@@ -150,14 +151,20 @@
     pc?.close(); win?.close(); win = null; offer = null; go.disabled = true
     const me = pc = new RTCPeerConnection(relay ? { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] } : undefined)
     const sender = me.addTrack(stream.getVideoTracks()[0], stream)
-    me.createDataChannel('here').onclose = () => me === pc && ready('The connection dropped') // closes the moment either page does, so the other knows at once
+    const talk = me.createDataChannel('here')
+    talk.onclose = () => me === pc && ready(left ? 'Disconnected by the computer. Tap Connect to join again' : 'The connection dropped') // closes the moment either page does, so the other knows at once
+    talk.onmessage = e => { // deleted on the computer: from now on only a tap joins again
+      if (e.data !== 'bye') return
+      left = true; joined = false; try { sessionStorage.removeItem('sc-was') } catch { /* private window */ }
+      talk.send('ok'); state('Disconnected')
+    }
     const codecs = RTCRtpSender.getCapabilities?.('video')?.codecs ?? [], h264 = codecs.filter(c => /h264/i.test(c.mimeType)), rest = codecs.filter(c => /vp8|rtx/i.test(c.mimeType))
     try { if (h264.length) me.getTransceivers()[0].setCodecPreferences([...h264, ...rest]) } catch { /* its own order is fine */ } // the phone's chip does this one, so it stays cool
     me.onconnectionstatechange = () => {
       if (me !== pc) return
       if (me.connectionState === 'connected') {
         const p = sender.getParameters(); if (p.encodings?.[0]) { p.encodings[0].maxBitrate = 8e6; p.degradationPreference = 'maintain-resolution'; sender.setParameters(p).catch(() => {}) }
-        linking = false; joined = true; tries = 0; win?.close(); win = null; go.hidden = true; state('Connected'); sides(); hint('Keep this page open')
+        linking = false; joined = true; tries = 0; win?.close(); win = null; go.hidden = true; state('Connected'); sides(); hint(full.isConnected && !document.fullscreenElement ? 'Keep this page open. Full screen hides the address bar' : 'Keep this page open')
       }
       if (me.connectionState === 'disconnected') state('Weak connection')
       if (me.connectionState === 'failed') ready('The connection dropped')
@@ -166,19 +173,24 @@
     await Promise.race([new Promise(r => { me.onicegatheringstatechange = () => me.iceGatheringState === 'complete' && r(); if (me.iceGatheringState === 'complete') r() }), new Promise(r => setTimeout(r, 1500))])
     if (me !== pc) return
     offer = btoa(JSON.stringify({ id, name, sdp: me.localDescription.sdp }))
-    const again = relay && (joined || tries < 3) // once it has worked, it keeps trying by itself
+    const again = relay && !left && (joined || tries < 3) // once it has worked, it keeps trying by itself
     tries++; linking = false; go.hidden = !!again && (online || tries < 2); go.disabled = false; go.textContent = 'Connect'; if (again && joined) state(LOST); else tell(text); sides()
     if (again) setTimeout(() => me === pc && !win && link(), joined ? 1500 : 0)
   }
   let tries = 0, line
   // Landscape: Android turns the page itself, even with its rotation lock on (only in full screen). An iPhone can't be turned by a page, so it says how.
   const LOST = 'Reconnecting…', across = matchMedia('(orientation: landscape)')
-  const sides = () => { const held = !!document.fullscreenElement; $('#wide span').textContent = held ? 'Portrait' : 'Landscape'; wide.hidden = pc?.connectionState !== 'connected' || (across.matches && !held) }
+  let held = false // turned by the button, not by hand
+  const sides = () => { const big = !!document.fullscreenElement; held &&= big; full.lastChild.textContent = big ? 'Exit full' : 'Full screen'; $('#wide span').textContent = held ? 'Portrait' : 'Landscape'; wide.hidden = pc?.connectionState !== 'connected' || (across.matches && !held) }
+  // Full screen hides the address bar, so nothing on it is pressed by mistake. An iPhone's browser has no such thing: no button there.
+  const fill = async () => { if (document.fullscreenEnabled && !document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}) }
+  full.onclick = () => document.fullscreenElement ? document.exitFullscreen() : fill()
   wide.onclick = async () => {
-    if (document.fullscreenElement) return document.exitFullscreen()
-    try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation.lock('landscape') }
-    catch { if (document.fullscreenElement) document.exitFullscreen(); hint('Turn off the phone’s rotation lock, then hold it sideways') }
+    if (held) { held = false; screen.orientation.unlock(); return sides() }
+    try { await fill(); await screen.orientation.lock('landscape'); held = true; sides() }
+    catch { hint('Turn off the phone’s rotation lock, then hold it sideways') }
   }
+  if (!document.fullscreenEnabled) full.remove()
   document.addEventListener('fullscreenchange', sides)
   across.addEventListener('change', () => {
     sides(); if (pc?.connectionState === 'connected') note('')
@@ -214,7 +226,8 @@
   go.onclick = () => {
     if (!stream) return start()
     if (!offer) return
-    if (online) return link()
+    if (online || (left && relay)) { left = false; return link() }
+    left = false
     linking = true; line?.close(); state('Connecting…')
     win = window.open(`${home}/api/phone${relay ? '' : `?k=${encodeURIComponent(key)}&w=${encodeURIComponent(to)}#${offer}`}`, 'sc-link') // older apps want the note in the address
     if (!win) { linking = false; return tell('Allow pop-ups for this page, then tap Connect again') }

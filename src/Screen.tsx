@@ -2,11 +2,15 @@ import { Icon } from './icons'
 import { AnimatedText, Background as MotionBg, FxText } from './motion'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { tell, videoLink } from './video'
-import { isScriptureLabel, TITLE_BG, type Background, type LogoPosition, type Slide, type Theme, type Transition } from './data'
+import { isScriptureLabel, STRIP, stripParts, TITLE_BG, type Background, type LogoPosition, type Slide, type Strip, type Theme, type Transition } from './data'
 import { type Held, mmss, setFbClicked, setSubtitles, useNeedsClick, useCamera, useMediaUrl, useNow, type Corner, type Live, type Mode } from './store'
 
 type Props = {
   slide: Slide | null
+  /** The camera or video the words go over. */
+  under?: Slide
+  part?: number
+  strip?: Strip
   theme: Theme
   bg?: Background
   mode?: Mode
@@ -36,7 +40,7 @@ type Props = {
 }
 
 /** One slide as the congregation sees it. Used for the projector, the monitors and every thumbnail. */
-export function Screen({ slide, theme, bg, mode = 'normal', alert, alertStyle = 'banner', alertPlace = 'bottom', alertSize = 'm', startedAt, bgSince, transition = 'fade', video, logoId, logoPosition = 'top-right', logoSize = 100, videoControls = false, churchName = 'SMΛT Church', small, corner, ahead, held, plays, onTake }: Props) {
+export function Screen({ slide, under, part = 0, strip = STRIP, theme, bg, mode = 'normal', alert, alertStyle = 'banner', alertPlace = 'bottom', alertSize = 'm', startedAt, bgSince, transition = 'fade', video, logoId, logoPosition = 'top-right', logoSize = 100, videoControls = false, churchName = 'SMΛT Church', small, corner, ahead, held, plays, onTake }: Props) {
   const clockish = slide?.kind === 'countdown' || slide?.kind === 'clock'
   const now = useNow(clockish, 250) // thumbnails too, or Preview shows the time the slide appeared; often, so every screen changes digit together
   // A corner logo is a watermark over the slide; only the large centre logo replaces it.
@@ -44,14 +48,17 @@ export function Screen({ slide, theme, bg, mode = 'normal', alert, alertStyle = 
   const hideText = mode !== 'normal' && !(mode === 'logo' && !fullLogo)
   const logoUrl = useMediaUrl(mode === 'logo' ? logoId : undefined)
   const title = slide?.kind === 'title' ? slide : null
+  const pic = under ?? slide // what fills the screen
+  const over = !!under && slide?.kind === 'text', parts = over ? stripParts(slide.text, strip) : []
+  const cite = slide?.kind === 'text' ? (slide.cite || (isScriptureLabel(slide.label) ? slide.label : over ? slide.footer : '')) : ''
   // A title keeps one element while its words are edited (no replay per keystroke) and gets a new one on every take.
-  const textKey = title ? 't' + startedAt : slide?.kind === 'text' || slide?.kind === 'media' ? (slide.text ?? slide.kind) + (theme.fx ?? '') + (theme.fxLoop ? 'l' : '') : slide && slide.kind + (theme.fx ?? '')
+  const textKey = title ? 't' + startedAt : slide?.kind === 'text' || slide?.kind === 'media' ? (slide.text ?? slide.kind) + (theme.fx ?? '') + (theme.fxLoop ? 'l' : '') + (over ? `|over${part}|${strip.size}` : '') : slide && slide.kind + (theme.fx ?? '')
   const titleBg = title && (bg ?? TITLE_BG[title.preset])
   // A lower-third title sits at the bottom, so a message banner moves up out of its way.
-  const place = title?.layout === 'lower' ? 'top' : alertPlace
+  const place = title?.layout === 'lower' || (over && strip.place === 'bottom') ? 'top' : over ? 'bottom' : alertPlace
 
   const words = (text: string) => (theme.fx && text ? <FxText text={text} fxId={theme.fx} loop={!!theme.fxLoop} /> : text) // the style's text effect, on whatever the slide says
-  const textRef = useFitText(title ? `${textKey}|${title.text}` : textKey, theme, !!title)
+  const textRef = useFitText(title ? `${textKey}|${title.text}` : textKey, theme, !!title || over)
   // Every copy of a live slide (Live, Preview, expanded, projector) plays its text effect from the moment it went live, so they move together.
   const box = useRef<HTMLDivElement>(null)
   const inStep = (el: Element | null | undefined, since?: number) => {
@@ -70,27 +77,27 @@ export function Screen({ slide, theme, bg, mode = 'normal', alert, alertStyle = 
   return (
     <div ref={box} className={`screen tr-${transition} ${small ? 'screen--small' : ''} ${title ? 'screen--title' : ''}`} style={{ color: theme.color }}>
       {/* Clear keeps the background behind words, but a video or picture was covering it: uncovering it would look as if Clear had not worked. */}
-      {mode !== 'black' && title?.bgfx && !bg ? <MotionBg key={title.bgfx} bgId={title.bgfx} /> : mode !== 'black' && !(mode === 'clear' && ['web', 'media', 'camera'].includes(slide?.kind ?? '')) && <BgLayer key={title?.preset} bg={titleBg || (bg ?? theme.bg)} dim={title && bg ? Math.max(theme.dim, 0.45) : theme.dim} blur={theme.blur} small={small} since={bgSince} />}
+      {under ? mode !== 'black' && mode !== 'clear' && <BgLayer key="under" bg={{ type: 'css', value: '#000' }} /> : mode !== 'black' && title?.bgfx && !bg ? <MotionBg key={title.bgfx} bgId={title.bgfx} /> : mode !== 'black' && !(mode === 'clear' && ['web', 'media', 'camera'].includes(slide?.kind ?? '')) && <BgLayer key={title?.preset} bg={titleBg || (bg ?? theme.bg)} dim={title && bg ? Math.max(theme.dim, 0.45) : theme.dim} blur={theme.blur} small={small} since={bgSince} />}
       {/* An uploaded video waiting behind a camera stays open, paused: opening it again takes seconds. One array, so it keeps its element when it changes place. */}
       {[
-        mode !== 'black' && mode !== 'clear' && !fullLogo && slide && <SlideMedia key={slide.kind === 'media' && slide.type.startsWith('video') ? slide.mediaId : 'other'} slide={slide} small={small} video={video} at={small ? held?.at : undefined} />,
-        !small && video && held?.mediaId && !(slide?.kind === 'media' && slide.mediaId === held.mediaId) && <SlideMedia key={held.mediaId} slide={{ kind: 'media', mediaId: held.mediaId, name: '', type: 'video/' }} video={{ ...video, playing: false, from: 0, at: held.at }} hidden />,
+        mode !== 'black' && mode !== 'clear' && !fullLogo && pic && <SlideMedia key={pic.kind === 'media' && pic.type.startsWith('video') ? pic.mediaId : 'other'} slide={pic} small={small} video={video} at={small ? held?.at : undefined} />,
+        !small && video && held?.mediaId && !(pic?.kind === 'media' && pic.mediaId === held.mediaId) && <SlideMedia key={held.mediaId} slide={{ kind: 'media', mediaId: held.mediaId, name: '', type: 'video/' }} video={{ ...video, playing: false, from: 0, at: held.at }} hidden />,
       ]}
       {/* One player per link, kept while Black or Logo covers it and when it goes from waiting to live: starting it again would bring its advert back. Sorted, because moving an iframe reloads it. */}
-      {[...new Set([slide?.kind === 'web' ? slide.url : '', ahead ?? '', held?.url ?? ''])].filter(Boolean).sort().map(u => {
-        const on = slide?.kind === 'web' && slide.url === u, hidden = !on || mode === 'black' || mode === 'clear' || fullLogo
+      {[...new Set([pic?.kind === 'web' ? pic.url : '', ahead ?? '', held?.url ?? ''])].filter(Boolean).sort().map(u => {
+        const on = pic?.kind === 'web' && pic.url === u, hidden = !on || mode === 'black' || mode === 'clear' || fullLogo
         if (hidden && !videoLink(u)?.remote) return null
-        return <WebFrame key={u} url={u} name={slide?.kind === 'web' && on ? slide.name : 'Video'} small={small} still={small && !plays} hidden={hidden} waiting={!on && u !== held?.url} heldAt={u === held?.url ? held.at / 1000 : 0} video={video} controls={videoControls} onTake={onTake} />
+        return <WebFrame key={u} url={u} name={pic?.kind === 'web' && on ? pic.name : 'Video'} small={small} still={small && !plays} hidden={hidden} waiting={!on && u !== held?.url} heldAt={u === held?.url ? held.at / 1000 : 0} video={video} controls={videoControls} onTake={onTake} />
       })}
 
-      <div key={textKey} ref={textRef} className={`screen__text ${title ? `is-title tp-${title.preset} lay-${title.layout} has-shadow` : `pos-${theme.position} font-${theme.font} size-${theme.size} ${theme.shadow ? 'has-shadow' : ''} ${theme.outline ? 'has-outline' : ''} ${theme.textSize ? 'has-fs' : ''}`} ${hideText ? 'is-hidden' : ''}`}
-        style={title ? titleStyle(title) : { textAlign: theme.align, alignItems: theme.align === 'left' ? 'flex-start' : 'center', ...(theme.textSize ? { '--fs': `${theme.textSize}cqw`, '--cs': theme.textSize / 4.6 } : {}) } as CSSProperties}>
+      <div key={textKey} ref={textRef} className={`screen__text ${title ? `is-title tp-${title.preset} lay-${title.layout} has-shadow` : over ? `is-over over--${strip.tone} over--${strip.place} over--${strip.align} font-${theme.font}` : `pos-${theme.position} font-${theme.font} size-${theme.size} ${theme.shadow ? 'has-shadow' : ''} ${theme.outline ? 'has-outline' : ''} ${theme.textSize ? 'has-fs' : ''}`} ${hideText ? 'is-hidden' : ''}`}
+        style={title ? titleStyle(title) : over ? { '--ts': strip.size / 100 } as CSSProperties : { textAlign: theme.align, alignItems: theme.align === 'left' ? 'flex-start' : 'center', ...(theme.textSize ? { '--fs': `${theme.textSize}cqw`, '--cs': theme.textSize / 4.6 } : {}) } as CSSProperties}>
         {title && (title.fx ? <AnimatedText text={title.text.trim()} fxId={title.fx} size={(title.layout === 'lower' ? 4.6 : 8) * (title.scale ?? 1)} loop={!!title.loop} /> : <TitleText slide={title} />)}
         {slide?.kind === 'media' && slide.text && <p>{words(slide.text)}</p>}
         {slide?.kind === 'text' && (
           <>
-            <p>{words(slide.text)}</p>
-            {slide.cite ? <cite>{slide.cite}</cite> : isScriptureLabel(slide.label) && <cite>{slide.label}</cite>}
+            <p>{words(over ? parts[Math.min(part, parts.length - 1)] : slide.text)}</p>
+            {(cite || parts.length > 1) && <cite>{[cite, parts.length > 1 && `${Math.min(part, parts.length - 1) + 1}/${parts.length}`].filter(Boolean).join(' · ')}</cite>}
           </>
         )}
         {slide?.kind === 'countdown' && (
@@ -107,7 +114,7 @@ export function Screen({ slide, theme, bg, mode = 'normal', alert, alertStyle = 
         )}
       </div>
 
-      {slide?.kind === 'text' && slide.footer && !hideText && !isScriptureLabel(slide.label) && /* Bible licence notices hidden by request; song credits still show */ <div className="screen__footer">{slide.footer}</div>}
+      {slide?.kind === 'text' && slide.footer && !over && !hideText && !isScriptureLabel(slide.label) && /* Bible licence notices hidden by request; song credits still show */ <div className="screen__footer">{slide.footer}</div>}
 
       {mode === 'black' && <div className="screen__black" />}
       {mode === 'logo' && (
@@ -465,12 +472,12 @@ export function FacebookUnmute({ url }: { url: string }) {
 }
 
 function CameraVideo({ deviceId, name, className = 'bg__fill', style }: { deviceId: string; name?: string; className?: string; style?: React.CSSProperties }) {
-  const { stream, problem } = useCamera(deviceId, name)
+  const { stream } = useCamera(deviceId, name)
   const ref = useRef<HTMLVideoElement>(null)
   useEffect(() => {
     if (ref.current) ref.current.srcObject = stream
   }, [stream])
-  return <><video ref={ref} className={className} style={style} autoPlay muted playsInline />{problem && !location.search.includes('view=') && <span className="cam__off">{problem}</span>}</> // said to the operator only, never on the projector
+  return <video ref={ref} className={className} style={style} autoPlay muted playsInline /> // a lost camera is plain black everywhere; CameraLost tells the operator
 }
 
 export const Mark = () => (

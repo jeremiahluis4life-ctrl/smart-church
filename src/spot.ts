@@ -12,7 +12,8 @@ const ORDINAL = new RegExp(`(?<!hundred\\s(?:and\\s)?)\\b(?:(?:(${TENS.filter(Bo
 
 /** "the seventh verse" → "the verse 7", then "chapter twenty-three verse one" → "chapter 23 verse 1"; "a hundred and nineteen" → 119. */
 export function spokenToDigits(text: string) {
-  return text.replace(ORDINAL, (_, ten = '', nth = '', tenth = '', n, what) => `${what} ${n ?? (tenth ? TENTHS.indexOf(tenth.toLowerCase()) * 10 : Math.max(0, TENS.indexOf(ten.toLowerCase())) * 10 + NTH.indexOf(nth.toLowerCase()) + 1)}`).replace(new RegExp(`\\b(?:a\\s+)?${W}(?:[\\s-]+${W})*\\b`, 'gi'), run => {
+  // "13 verse for" is verse four, but "verse for verse" isn't
+  return text.replace(/(\d\s+verse\s+)(for|to|too|won|ate)\b(?!\s+(?:verse|\d))/gi, (_, v, n) => v + { for: 4, to: 2, too: 2, won: 1, ate: 8 }[n.toLowerCase() as 'for']).replace(ORDINAL, (_, ten = '', nth = '', tenth = '', n, what) => `${what} ${n ?? (tenth ? TENTHS.indexOf(tenth.toLowerCase()) * 10 : Math.max(0, TENS.indexOf(ten.toLowerCase())) * 10 + NTH.indexOf(nth.toLowerCase()) + 1)}`).replace(new RegExp(`\\b(?:a\\s+)?${W}(?:[\\s-]+${W})*\\b`, 'gi'), run => {
     const words = run.toLowerCase().split(/[\s-]+/).filter(w => w !== 'a' && w !== 'and')
     if (!words.length) return run
     // Consecutive numbers stay apart: "three sixteen" is 3 16, "twenty three" is 23, "one hundred and nineteen" is 119.

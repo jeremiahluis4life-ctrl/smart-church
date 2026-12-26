@@ -2,12 +2,15 @@ import { useEffect, useState } from 'react'
 import { isScriptureLabel, seedThemes, type Slide } from './data'
 import { Screen, TitleText } from './Screen'
 import { OBS_TITLE } from './obs'
+import { asLook, myLook } from './over'
 import { type Live, mmss, useLive, useNow, useSpeaker, isFacebook } from './store'
 
 const full = () => document.documentElement.requestFullscreen?.().catch(() => {})
 /** An output fills its screen as soon as it opens, like pressing F11. The browser allows it only with the presenter's click passed on; if not, the first click or key here does it. The desktop app does it itself (electron/main.mjs). */
 /** The window OBS films: never full screen and always silent, as the projector or the presenter's window already plays the sound. */
 const forObs = new URLSearchParams(location.search).get('for') === 'obs'
+/** A second computer on the Wi-Fi: silent, never the camera, and it can be given something of its own. */
+const isSecond = new URLSearchParams(location.search).has('second')
 function useFull() {
   useEffect(() => {
     if (!opener || forObs || navigator.userAgent.includes('Electron')) return
@@ -25,7 +28,7 @@ const textOf = (s?: Slide | null) =>
 
 /** Everything on the main screen, so each place that shows it shows the same. */
 export const mainScreen = (l: Live | null, muted = false) => ({
-  slide: l?.slide ?? null, theme: l?.theme ?? seedThemes[0], bg: l?.bg, bgSince: l?.bgSince, mode: l?.mode, alert: l?.alert, alertStyle: l?.alertStyle, alertPlace: l?.alertPlace, alertSize: l?.alertSize, startedAt: l?.startedAt, transition: l?.transition,
+  slide: l?.slide ?? null, under: l?.under, part: l?.part, strip: l?.strip, theme: l?.theme ?? seedThemes[0], bg: l?.bg, bgSince: l?.bgSince, mode: l?.mode, alert: l?.alert, alertStyle: l?.alertStyle, alertPlace: l?.alertPlace, alertSize: l?.alertSize, startedAt: l?.startedAt, transition: l?.transition,
   video: l?.video && { ...l.video, muted: muted || l.video.muted }, logoId: l?.logoId, logoPosition: l?.logoPosition, logoSize: l?.logoSize, videoControls: l?.videoControls, ahead: l?.ahead, held: l?.held, churchName: l?.churchName, corner: l?.corner,
 })
 
@@ -40,7 +43,7 @@ function NoFeed({ live }: { live: unknown }) {
 
 export function Output() {
   useFull()
-  const live = useLive()
+  const all = useLive(), own = isSecond ? all?.second : undefined, look = isSecond ? 'words' : myLook(all), live = asLook(all, look), pic = live?.under ?? live?.slide
   useEffect(() => {
     if (!forObs) return
     document.title = OBS_TITLE
@@ -49,8 +52,11 @@ export function Output() {
     document.addEventListener('visibilitychange', gone)
     return () => document.removeEventListener('visibilitychange', gone)
   }, [])
-  const sound = useSpeaker(!forObs && !(live?.slide?.kind === 'web' && isFacebook(live.slide.url) && !navigator.userAgent.includes('Electron')))
-  if (live?.projectorLook === 'stage' && !forObs) return <Stage onProjector silent={!sound} />
+  const sound = useSpeaker(!forObs && !isSecond && !(look === 'words' && all?.under) && !(pic?.kind === 'web' && isFacebook(pic.url) && !navigator.userAgent.includes('Electron')))
+  if (own?.show === 'stage') return <Stage silent />
+  if (own) return <div className="fullscreen" onDoubleClick={full}><Screen key={own.startedAt} slide={own.slide} theme={own.theme} bg={own.bg} startedAt={own.startedAt} transition={all!.transition} video={{ playing: true, token: 0, muted: true, from: own.startedAt }} alert={all!.alert} alertStyle={all!.alertStyle} alertPlace={all!.alertPlace} alertSize={all!.alertSize} /></div>
+  const extra = window.name.startsWith('sc-screen-') // a screen besides the projector has its own choice, and may see the private messages
+  if (!forObs && !isSecond && (extra ? look === 'stage' : live?.projectorLook === 'stage')) return <Stage onProjector={!extra} silent={!sound} />
   return (
     <div className="fullscreen" onDoubleClick={forObs ? undefined : full}>
       <NoFeed live={live} />
@@ -63,7 +69,7 @@ export function Output() {
 /** onProjector: the room sees it, so private stage messages and stage-only items stay off. */
 export function Stage({ onProjector, silent }: { onProjector?: boolean; silent?: boolean }) {
   useFull()
-  const live = useLive()
+  const all = useLive(), live = isSecond ? asLook(all, 'words') : all
   const now = useNow()
   return (
     <div className="stage" onDoubleClick={full}>

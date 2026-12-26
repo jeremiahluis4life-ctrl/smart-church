@@ -1,5 +1,5 @@
 // Phones as cameras. A phone sends its offer through the local server (api.mjs); the picture then comes straight from the phone. Only the presenter's window is connected; the projector windows it opened take the picture from it.
-export type Phone = { id: string; name: string; on: boolean; stream: MediaStream; pc: RTCPeerConnection }
+export type Phone = { id: string; name: string; on: boolean; stream: MediaStream; pc: RTCPeerConnection; talk?: RTCDataChannel }
 type Home = Window & { scPhones?: Map<string, Phone> }
 
 const mine = new Map<string, Phone>()
@@ -17,11 +17,22 @@ export const phones = () => [...(home().scPhones?.values() ?? [])].filter(p => p
 export const phoneStream = (id: string) => { const p = home().scPhones?.get(id.slice(6)); return p?.on ? p.stream : null }
 export function onPhones(f: () => void) { const h = home(); h.addEventListener('sc-phones', f); return () => h.removeEventListener('sc-phones', f) }
 
-/** Lets go of one phone. */
+// Phones that were deleted and don't know it yet. Each is told to stop joining by itself; once it has answered, it may come back with a tap on Connect.
+const gone = new Set<string>()
+function goodbye(id: string, pc: RTCPeerConnection, talk?: RTCDataChannel) {
+  setTimeout(() => pc.close(), 2000) // no answer: an older phone page, or no Wi-Fi right now
+  if (!talk) return
+  talk.onmessage = () => { gone.delete(id); pc.close() }
+  const say = () => talk.send('bye')
+  if (talk.readyState === 'open') say(); else talk.onopen = say
+}
+/** Deletes one phone. It stays away until someone taps Connect on it. */
 export function dropPhone(id: string) {
-  const p = mine.get(id.slice(6))
-  p?.pc.close()
-  mine.delete(id.slice(6))
+  const key = id.slice(6), p = mine.get(key)
+  if (!p) return
+  gone.add(key)
+  mine.delete(key)
+  goodbye(key, p.pc, p.talk)
   dispatchEvent(new Event('sc-phones'))
 }
 
@@ -74,16 +85,15 @@ export async function takePhone(o: { n: number; w: string; id: string; name: str
   for (let i = 2; taken.includes(name); i++) name = `${o.name} ${i}`
   const p: Phone = { id: o.id, name, on: false, stream: new MediaStream(), pc }
   pc.ontrack = e => { p.stream = e.streams[0] ?? new MediaStream([e.track]) }
-  pc.ondatachannel = e => { e.channel.onclose = () => { pc.close(); p.on = false; say() } } // the phone's page was closed
+  pc.ondatachannel = e => { p.talk = e.channel; if (out) goodbye(o.id, pc, e.channel); e.channel.onclose = () => { pc.close(); p.on = false; say() } } // the phone's page was closed
   pc.onconnectionstatechange = () => {
     if (mine.get(o.id) !== p) return
     p.on = pc.connectionState === 'connected' || (p.on && pc.connectionState === 'disconnected') // a short gap in the Wi-Fi mends itself
     if (pc.connectionState === 'failed') pc.close()
     say()
   }
-  mine.set(o.id, p)
-  old?.pc.close()
-  say()
+  const out = gone.has(o.id) // deleted, but it missed the goodbye: let it in only to say it
+  if (!out) { mine.set(o.id, p); old?.pc.close(); say() }
   try {
     await pc.setRemoteDescription({ type: 'offer', sdp: o.sdp })
     await pc.setLocalDescription(await pc.createAnswer())
@@ -91,5 +101,5 @@ export async function takePhone(o: { n: number; w: string; id: string; name: str
     const nets: { ip: string }[] = await fetch('/api/info').then(r => r.json()).then(i => i.nets, () => []) // the website has no server: nothing to add
     const sdp = withAddresses(pc.localDescription!.sdp, nets.map(x => x.ip))
     await (reply ? reply(sdp) : fetch('/api/phone/answer', { method: 'POST', body: JSON.stringify({ n: o.n, sdp }) }))
-  } catch { pc.close(); mine.delete(o.id); say() }
+  } catch { pc.close(); if (mine.get(o.id) === p) mine.delete(o.id); say() }
 }

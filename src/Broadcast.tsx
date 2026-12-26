@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Screen } from './Screen'
 import { onAir, QUALITY, relayLine, SAVED, type Setup, setup, streamApi, streamWay } from './stream'
-import { useLive } from './store'
+import { type Live, useLive } from './store'
+import { asLook, myLook } from './over'
 import { mainScreen } from './views'
 
 declare const MediaStreamTrackProcessor: new (o: { track: MediaStreamTrack }) => { readable: ReadableStream }
@@ -39,9 +40,24 @@ function mixer(film: MediaStream) {
   return { ctx, out, open, again, set, close }
 }
 
+/** Waits until what is live really shows in this new window, or viewers would first see black while the camera or video loads. Not for ever: a camera may be unplugged. */
+export async function showing(live: () => Live | null) {
+  for (const end = Date.now() + 5000; Date.now() < end; await new Promise(r => setTimeout(r, 100))) {
+    const on = live(), media = on?.mode === 'normal' && ['media', 'camera', 'web'].includes((on.under ?? on.slide)?.kind ?? '')
+    if (media && !document.querySelector('.screen__media:not(.is-off):not(.web-cover)')) continue
+    if ([...document.querySelectorAll('.screen video, .screen img')].every(e => e instanceof HTMLVideoElement ? e.readyState > 1 : (e as HTMLImageElement).complete)) break
+  }
+  // A still screen is not filmed again, so one dot in the corner changes: that picture is the first one viewers get.
+  const dot = document.body.appendChild(document.createElement('i'))
+  dot.style.cssText = 'position:fixed;right:0;bottom:0;width:2px;height:2px;z-index:99;background:#111'
+  await new Promise(r => setTimeout(r, 250))
+  dot.remove()
+}
+
 /** The stream's own picture: the main screen again, in a window that films itself. The desktop app keeps it out of sight; a browser shows it, because only a click there may start filming. */
 export function Broadcast() {
-  const live = useLive(), [s, setS] = useState(setup), mix = useRef<ReturnType<typeof mixer>>(undefined), [going, setGoing] = useState(false), [problem, setProblem] = useState(''), busy = useRef(false)
+  const all = useLive(), live = asLook(all, myLook(all)), [s, setS] = useState(setup), mix = useRef<ReturnType<typeof mixer>>(undefined), [going, setGoing] = useState(false), [problem, setProblem] = useState(''), busy = useRef(false), shown = useRef(live)
+  shown.current = live
   const desktop = navigator.userAgent.includes('Electron')
   const go = async () => {
     if (busy.current) return
@@ -49,6 +65,9 @@ export function Broadcast() {
     setProblem('')
     const q = QUALITY[s.quality]
     let film: MediaStream | undefined
+    const w = new Worker(new URL('./stream.worker.ts', import.meta.url), { type: 'module' }), size = { width: q.width, height: q.height, fps: 30, bitrate: q.bitrate }
+    const chip = new Promise<boolean>(ok => { w.onmessage = ({ data }) => ok(data.chip) })
+    w.postMessage({ test: size })
     const quit = () => { film?.getTracks().forEach(t => t.stop()); mix.current?.close(); mix.current = undefined }
     const stop = (text = '') => {
       quit()
@@ -57,20 +76,22 @@ export function Broadcast() {
     }
     try {
       film = await navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: q.width }, height: { ideal: q.height }, frameRate: 30 }, audio: { suppressLocalAudioPlayback: true, echoCancellation: false, noiseSuppression: false, autoGainControl: false } as MediaTrackConstraints, ...{ preferCurrentTab: true } })
+      const video = new MediaStreamTrackProcessor({ track: film.getVideoTracks()[0] }).readable // at once: it keeps the newest picture
       const { ctx, out, open, set } = mix.current = mixer(film)
       set(s)
       await open(s.input)
       await ctx.resume()
-      const id = crypto.randomUUID(), sites = Object.fromEntries(onAir(s).map(n => [n, s[n].key.trim()])), web = await streamWay() === 'web', started = web ? { on: true } : await streamApi('/start', { id, format: { width: q.width, height: q.height, fps: 30, bitrate: q.bitrate }, sites })
+      const good = (await Promise.all([chip, showing(() => shown.current)]))[0]
+      const id = crypto.randomUUID(), sites = Object.fromEntries(onAir(s).map(n => [n, s[n].key.trim()])), web = await streamWay() === 'web', started = web ? { on: true } : await streamApi('/start', { id, format: size, sites })
       if (!started?.on) throw new Error('Check the stream key')
       addEventListener('pagehide', () => void streamApi('/stop'))
-      const video = new MediaStreamTrackProcessor({ track: film.getVideoTracks()[0] }).readable, audio = new MediaStreamTrackProcessor({ track: out.stream.getAudioTracks()[0] }).readable
-      const w = new Worker(new URL('./stream.worker.ts', import.meta.url), { type: 'module' })
+      const audio = new MediaStreamTrackProcessor({ track: out.stream.getAudioTracks()[0] }).readable
       w.onmessage = ({ data }) => stop(data.problem === 'closed' ? 'The stream window stopped sharing' : data.problem ? `The stream stopped: ${data.problem}` : '')
-      w.postMessage({ id, video, audio, width: q.width, height: q.height, fps: 30, bitrate: q.bitrate, relay: web ? { line: relayLine(id), sites } : undefined }, [video, audio] as unknown as Transferable[])
+      w.postMessage({ id, video, audio, ...size, chip: good, relay: web ? { line: relayLine(id), sites } : undefined }, [video, audio] as unknown as Transferable[])
       setGoing(true)
     } catch (e) {
       busy.current = false
+      w.terminate()
       quit()
       const text = (e as Error).name === 'NotAllowedError' ? 'Press Share so the stream can see this window' : (e as Error).message
       if (desktop) return stop(text)

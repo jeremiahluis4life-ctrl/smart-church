@@ -2,7 +2,7 @@ import { cameraName, cameraProblem, cameras } from './camera'
 import { isPhone, onPhones, phoneStream, takePhone } from './phones'
 import { setAir } from './stream'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import type { Background, LogoPosition, Slide, Theme, Transition } from './data'
+import type { Background, Look, LogoPosition, Second, Slide, Strip, Theme, Transition } from './data'
 
 const PREFIX = 'sc1:'
 
@@ -99,6 +99,8 @@ export const media = {
 }
 
 const urls = new Map<string, string>()
+/** Another computer on the Wi-Fi: the files are not here, so they come from the presenter's. */
+const away = !['localhost', '127.0.0.1'].includes(location.hostname) && location.protocol === 'http:'
 /** Object URL for a stored media file, created once per window. */
 export function useMediaUrl(id?: string) {
   const [url, setUrl] = useState(() => (id ? urls.get(id) : undefined))
@@ -107,7 +109,8 @@ export function useMediaUrl(id?: string) {
     if (urls.has(id)) return setUrl(urls.get(id))
     let live = true
     media.get(id).then(row => {
-      if (!row || !live) return
+      if (!live) return
+      if (!row) return away ? setUrl(`/api/media?id=${encodeURIComponent(id)}`) : undefined
       const u = URL.createObjectURL(row.blob)
       urls.set(id, u)
       setUrl(u)
@@ -187,6 +190,12 @@ export type Live = {
   /** 'stage': the projector shows live + next + clock, like the stage display. */
   projectorLook?: 'slides' | 'stage'
   slide: Slide | null
+  /** The camera or video the words in `slide` are shown over, and which part of long words is up. */
+  under?: Slide
+  part?: number
+  strip?: Strip
+  second?: Second | null
+  looks?: Record<string, Look>
   next: Slide | null
   /** The next item's own look; the stage falls back to the live one when an older sender omits it. */
   nextTheme?: Theme
@@ -232,7 +241,7 @@ let serverOk = true
 /** Same-machine windows get it instantly via BroadcastChannel; OBS browser sources and phones via the local server. */
 export function publishLive(live: Live) {
   live = { ...live, changedAt: Date.now() }
-  localStorage.setItem(PREFIX + 'live', JSON.stringify(live))
+  try { localStorage.setItem(PREFIX + 'live', JSON.stringify(live)) } catch { /* storage is full: the screens still get it below, and useSaved tells the operator */ }
   channel?.postMessage(live)
   sendToServer(live)
   // Resend now and then: a restarted server (or a phone that joins later) would otherwise see "Nothing live" until the next change.
@@ -344,7 +353,7 @@ export function onMyClock(l: Live, here = Date.now()): Live {
   if (Math.abs(off) < 1000) return l
   const add = (t?: number) => t && t + off
   return { ...l, startedAt: l.startedAt + off, serviceStart: add(l.serviceStart), bgSince: add(l.bgSince), video: { ...l.video, from: add(l.video.from) },
-    corner: l.corner && { ...l.corner, startedAt: l.corner.startedAt + off }, stageSlide: l.stageSlide && { ...l.stageSlide, startedAt: l.stageSlide.startedAt + off } }
+    corner: l.corner && { ...l.corner, startedAt: l.corner.startedAt + off }, stageSlide: l.stageSlide && { ...l.stageSlide, startedAt: l.stageSlide.startedAt + off }, second: l.second && { ...l.second, startedAt: l.second.startedAt + off } }
 }
 
 /** Commands from the phone remote, Stream Deck/Companion or another machine (via the local server). */
@@ -353,6 +362,7 @@ export function useRemoteCommands(run: (cmd: { cmd: string; itemId?: string }) =
     const es = new EventSource('/api/events')
     es.addEventListener('cmd', e => run(JSON.parse((e as MessageEvent).data)))
     es.addEventListener('phone', e => takePhone(JSON.parse((e as MessageEvent).data)))
+    es.addEventListener('want', async e => { const { id } = JSON.parse((e as MessageEvent).data), row = await media.get(id); if (row) void fetch(`/api/media?id=${encodeURIComponent(id)}`, { method: 'POST', headers: { 'content-type': row.type || row.blob.type, 'x-smat': '1' }, body: row.blob }).catch(() => {}) })
     es.addEventListener('stream', e => setAir(JSON.parse((e as MessageEvent).data)))
     return () => es.close()
   }, [run])

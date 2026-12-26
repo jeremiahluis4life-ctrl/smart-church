@@ -53,6 +53,8 @@ if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on('second-instance', () => { const [w] = BrowserWindow.getAllWindows(); if (w) { w.restore(); w.focus() } })
   app.on('window-all-closed', () => app.quit())
+  // A page that crashed (often: out of memory) stays black for good: open it again, everything on it was saved. The pause is for a page that crashes every time.
+  app.on('render-process-gone', (_e, page, { reason }) => { if (reason !== 'clean-exit') setTimeout(() => page.isDestroyed() || page.reload(), 1000) })
   app.whenReady().then(async () => {
     // one PIN per computer, kept across launches, so phones paired last Sunday still work
     const pinFile = join(app.getPath('userData'), 'remote-pin.txt')

@@ -3,13 +3,14 @@ import { createPortal } from 'react-dom'
 import { encode, type QrCodeGenerateResult } from 'uqr'
 import { codeDust } from './code'
 import { type Camera, dropCamera, findCameras, hideCameras, restoreCameras, useFound } from './camera'
-import type { ServiceItem } from './data'
+import { STRIP, type ServiceItem, type Slide, type Strip, type Theme } from './data'
+import { Screen } from './Screen'
 import { Icon, type IconName } from './icons'
 import { dropPhone, isPhone, listenBoth, listenOnline, onPhones, phones, windowId } from './phones'
 import { ask } from './plan'
 import { Tag } from './Plans'
 import { useCamera, useOnline, useSaved } from './store'
-import { Asked, Seg } from './ui'
+import { Alert, Asked, Seg, Toggle, under } from './ui'
 
 const WAYS: Record<string, { chain: [IconName, string][]; steps: string[]; tip?: string }> = {
   Webcam: { chain: [['camera', 'Webcam'], ['monitor', 'Computer']], steps: ['Plug the webcam into a USB port on this computer.', 'It shows up in the list by itself.'] },
@@ -83,17 +84,24 @@ function usePhones() {
 const play = (stream: MediaStream) => (el: HTMLVideoElement | null) => { if (el && el.srcObject !== stream) el.srcObject = stream }
 
 function CameraTile({ cam, live, onShow, onLarge, onRemove }: { cam: Camera; live: boolean; onShow: () => void; onLarge: () => void; onRemove: () => void }) {
-  const { stream, problem } = useCamera(cam.id, cam.name)
+  const { stream, problem } = useCamera(cam.id, cam.name), [asking, setAsking] = useState(false), sure = useRef<HTMLButtonElement>(null)
+  useEffect(() => { if (asking) sure.current?.focus() }, [asking])
   return (
-    <div className={`switcher__cam ${live ? 'is-live' : ''}`}>
+    <div className={`switcher__cam ${live ? 'is-live' : ''} ${asking ? 'is-asking' : ''}`}>
       <button className="switcher__hit" aria-pressed={live} onClick={onShow} title={live ? `${cam.name} is live` : `Put ${cam.name} on the screen`}>
         <span>{stream && <video ref={play(stream)} autoPlay muted playsInline />}{!stream && <em>{problem ?? 'Starting…'}</em>}{live && <i>Live</i>}</span>
         <b>{cam.name}</b>
       </button>
       <span className="thumb__tools">
         <button aria-label={`Expand ${cam.name}`} title="View large" onClick={onLarge}><Icon name="expand" size={16} /></button>
-        <button aria-label={`Remove ${cam.name}`} title="Remove" onClick={onRemove}><Icon name="trash" size={16} /></button>
+        <button aria-label={`Delete ${cam.name}`} title="Delete" onClick={() => setAsking(true)}><Icon name="trash" size={16} /></button>
       </span>
+      <div className="switcher__ask" role="group" aria-label={`Delete ${cam.name}?`} inert={!asking} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setAsking(false) } }} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setAsking(false) }}>
+        <div>
+          <button ref={sure} className="btn btn--live btn--sm" onClick={onRemove}>{isPhone(cam.id) ? 'Delete and disconnect' : 'Delete'}</button>
+          <button className="btn btn--sm switcher__keep" onClick={() => setAsking(false)}>Cancel</button>
+        </div>
+      </div>
     </div>
   )
 }
@@ -122,15 +130,45 @@ function CameraView({ cam, live, onShow, onClose }: { cam: Camera; live: boolean
   )
 }
 
+const SAMPLE: Slide = { kind: 'text', text: 'For God so loved the world, that he gave his only begotten Son.', label: 'John 3:16 KJV' }
+/** Size, background and place of the words over a camera, on a small copy of the camera. Words already on the screens change with it. */
+function StripLook({ strip, onStrip, picture, theme }: { strip: Strip; onStrip: (s: Strip) => void; picture: Slide; theme: Theme }) {
+  const box = useRef<HTMLDivElement>(null), btn = useRef<HTMLButtonElement>(null), id = 'strip-look', [open, setOpen] = useState(false)
+  const set = (p: Partial<Strip>) => onStrip({ ...strip, ...p })
+  return (
+    <>
+      <button ref={btn} type="button" className="btn btn--ghost btn--sm" popoverTarget={id}><Icon name="text" size={14} /> Words</button>
+      <div ref={box} id={id} popover="auto" className="asked__help" onBeforeToggle={e => { if (e.newState === 'open') under(btn.current!, box.current!) }} onToggle={e => setOpen(e.newState === 'open')}>
+        {open && <div className="strip__try"><Screen slide={SAMPLE} under={picture} strip={strip} theme={theme} small /></div>}
+        <div className="looks__row"><span>Text size</span><span className="size-slider"><input type="range" min={60} max={160} step={5} value={strip.size} onChange={e => set({ size: +e.target.value })} aria-label="Text size" /><output className="size-slider__val">{strip.size}%</output></span></div>
+        <div className="looks__row"><span>Background</span><Seg full label="Background" value={strip.tone} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }, { value: 'none', label: 'None' }]} onChange={tone => set({ tone })} /></div>
+        <div className="looks__row"><span>Place</span><Seg full label="Place" value={strip.place} options={[{ value: 'bottom', label: 'Bottom' }, { value: 'top', label: 'Top' }]} onChange={place => set({ place })} /></div>
+        <div className="looks__row"><span>Text side</span><Seg full label="Text side" value={strip.align} options={[{ value: 'left', label: 'Left' }, { value: 'center', label: 'Centre' }]} onChange={align => set({ align })} /></div>
+        {JSON.stringify(strip) !== JSON.stringify(STRIP) && <button type="button" className="btn btn--ghost btn--sm" onClick={() => onStrip(STRIP)}>Back to normal</button>}
+      </div>
+    </>
+  )
+}
+
+/** The camera on the screens went away: said to the operator only, and gone as soon as it is back. */
+export function CameraLost({ id, name }: Camera) {
+  const { problem } = useCamera(id, name), [closed, setClosed] = useState(false)
+  useEffect(() => { if (!problem) setClosed(false) }, [problem])
+  if (!problem || closed) return null
+  return <div className="alert-top"><Alert icon="camera" text={`${name || 'Camera'}: ${problem[0].toLowerCase()}${problem.slice(1)}\nThe screens show black, not this message. The picture returns by itself.`} onClose={() => setClosed(true)} /></div>
+}
+
 /** Every connected camera, always above the slides: one tap puts it on the screen. */
-export function Switcher({ liveId, onShow }: { liveId?: string; onShow: (cam: Camera) => void }) {
+export function Switcher({ liveId, onShow, over, onOver, picture, strip, onStrip, theme }: { liveId?: string; onShow: (cam: Camera) => void; over: boolean; onOver: (on: boolean) => void ; picture?: Slide } & Omit<Parameters<typeof StripLook>[0], 'picture'>) {
   const { list } = useFound(), all = [...usePhones(), ...(list ?? [])]
   const [view, setView] = useSaved<'row' | 'grid'>('cameraView', 'row'), [large, setLarge] = useState<string>(), big = all.find(c => c.id === large)
   useEffect(() => { restoreCameras() }, [])
-  if (!all.length) return null
+  if (!all.length && !picture) return null
+  const name = `Words over ${picture && picture.kind !== 'camera' ? 'video' : 'camera'}`
   const show = (c: Camera) => { if (ask('camera')) onShow(c) }
-  return (
-    <div className="switcher" role="group" aria-label="Cameras">
+  return (<>
+    <div className="over"><span>{name} <Tag f="lower" /></span><Toggle label={name} checked={over} onChange={on => { if (!on || ask('lower')) onOver(on) }} />{over && <div className="over__btns"><StripLook strip={strip} onStrip={onStrip} theme={theme} picture={picture ?? { kind: 'camera', deviceId: all[0].id, name: all[0].name }} /></div>}</div>
+    {!!all.length && <div className="switcher" role="group" aria-label="Cameras">
       <div className={`switcher__list is-${view}`} style={{ '--n': all.length } as React.CSSProperties} onWheel={e => { if (view === 'row' && !e.deltaX) e.currentTarget.scrollLeft += e.deltaY }}>
         {all.map(c => <CameraTile key={c.id} cam={c} live={liveId === c.id} onShow={() => show(c)} onLarge={() => setLarge(c.id)} onRemove={() => (isPhone(c.id) ? dropPhone(c.id) : dropCamera(c.id))} />)}
       </div>
@@ -139,8 +177,8 @@ export function Switcher({ liveId, onShow }: { liveId?: string; onShow: (cam: Ca
       {list && <button className="icon-btn switcher__off" aria-label="Turn cameras off" title="Turn cameras off" onClick={hideCameras}><Icon name="x" size={16} /></button>}
       </div>
       {big && <CameraView cam={big} live={liveId === big.id} onShow={() => show(big)} onClose={() => setLarge(undefined)} />}
-    </div>
-  )
+    </div>}
+  </>)
 }
 
 function CameraRow({ cam, onAdd }: { cam: Camera; onAdd: () => void }) {

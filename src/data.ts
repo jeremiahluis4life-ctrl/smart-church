@@ -47,6 +47,14 @@ export type ServiceItem = { id: string; title: string; kind: ItemKind; songId?: 
 export type Schedule = { id: string; name: string; items: ServiceItem[]; preset?: boolean }
 export type Transition = 'fade' | 'cut' | 'slide' | 'zoom' | 'blur'
 export type LogoPosition = 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left' | 'center'
+/** What a screen shows while there are words over a camera. */
+export type Look = 'both' | 'camera' | 'words' | 'stage'
+/** What a second computer on the Wi-Fi shows instead of the projector's words. */
+export type Second = { show: 'timer' | 'message' | 'lineup' | 'stage'; title: string; slide: Slide; theme: Theme; bg?: Background; startedAt: number; itemId?: string; index?: number }
+/** How words over a camera look. size: percent. */
+export type Strip = { size: number; tone: 'dark' | 'light' | 'none'; place: 'bottom' | 'top'; align: 'left' | 'center' }
+export const STRIP: Strip = { size: 100, tone: 'dark', place: 'bottom', align: 'center' }
+
 export type Settings = {
   churchName: string
   logoId?: string
@@ -70,12 +78,33 @@ export type Settings = {
   reduceMotion?: boolean
   hideHeard?: boolean // the AI listens without showing the words it hears
   listenWrite?: boolean // the AI only writes the sermon down: verses, songs and slides are left to the person at the computer
+  wordsOver?: boolean // a verse or lyrics go over the live camera instead of replacing it
+  strip?: Strip
+  looks?: Record<string, Look> // what each output window shows, by its name
   listenLive?: boolean // Listen sends what it hears straight to Live
 }
 
 export const defaultSettings: Settings = {
   churchName: 'SMΛT Church', logoPosition: 'top-right', transition: 'fade', previewFirst: false, copyright: 'none', ccliLicense: '', ui: 'system', songTheme: 'dusk', scriptureTheme: 'paper', midi: false,
 }
+
+/** Words over a camera have room for about four lines: longer ones are shown in parts, and Next goes through them. */
+export function overParts(text: string, max = 240, rows = 4): string[] {
+  const t = text.trim(), lines = t.split('\n')
+  if (t.length <= max && lines.length <= rows) return [t]
+  if (lines.length > 1) {
+    const n = Math.max(2, Math.ceil(lines.length / rows)), size = Math.ceil(lines.length / n)
+    return Array.from({ length: n }, (_, i) => lines.slice(i * size, (i + 1) * size).join('\n')).filter(Boolean).flatMap(x => overParts(x, max, rows))
+  }
+  // Even parts, cut at the comma or full stop nearest to the middle, else between two words.
+  const n = Math.ceil(t.length / max), goal = t.length / n
+  const spots = [...t.matchAll(/\s+/g)].map(m => m.index).filter(i => i <= max).map(i => ({ i, off: Math.abs(i - goal) - (/[,.;:!?]["’”)]*$/.test(t.slice(0, i)) ? max / 5 : 0) }))
+  const cut = spots.sort((x, y) => x.off - y.off)[0]?.i ?? max
+  return [t.slice(0, cut), ...overParts(t.slice(cut), max, rows)]
+}
+
+/** Smaller words leave room for more of them in one part, bigger ones for fewer. */
+export const stripParts = (text: string, { size } = STRIP) => overParts(text, Math.round(240 / (size / 100) ** 2), Math.max(2, Math.round(400 / size)))
 
 export const uid = () => Math.random().toString(36).slice(2, 10)
 

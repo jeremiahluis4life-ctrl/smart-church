@@ -1,7 +1,10 @@
 // Local relay for OBS browser sources, phone remotes and Stream Deck/Companion. Runs on the church network; no internet needed.
 // Used by server.mjs (production) and by the Vite dev server (see vite.config.ts).
 import { randomBytes, randomInt } from 'node:crypto'
-import { networkInterfaces } from 'node:os'
+import { createReadStream, createWriteStream, mkdtempSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { pipeline } from 'node:stream/promises'
+import { networkInterfaces, tmpdir } from 'node:os'
 import { streamer } from './stream.mjs'
 
 const stream = streamer()
@@ -11,6 +14,39 @@ const KEY = randomBytes(9).toString('base64url') // in the code a phone scans to
 const offers = new Map() // phones waiting for the presenter's window to answer
 let offerNo = 0
 let last = null
+
+// Pictures and videos live in the presenter's browser. When another computer needs one, that window is asked for it once and it waits here.
+const files = new Map() // id → { path, type, size }
+const asked = new Map() // id → those waiting for it
+let folder
+process.on('exit', () => { if (folder) rmSync(folder, { recursive: true, force: true }) })
+const fileFor = id => files.get(id) ?? new Promise(done => {
+  const give = f => { clearTimeout(late); asked.set(id, (asked.get(id) ?? []).filter(g => g !== give)); if (!asked.get(id).length) asked.delete(id); done(f) }
+  const late = setTimeout(give, 120_000)
+  asked.set(id, [...(asked.get(id) ?? []), give])
+  if (asked.get(id).length === 1) for (const c of clients) if (c.local) c.write(`event: want\ndata: ${JSON.stringify({ id })}\n\n`)
+})
+async function mediaFile(req, res, id) {
+  if (!/^[\w-]{1,64}$/.test(id)) return send(res, 400, { error: 'bad id' })
+  if (req.method === 'POST') {
+    const type = req.headers['content-type'] ?? ''
+    if (!isLocal(req) || req.headers['x-smat'] !== '1' || !/^(image|video)\/[\w.+-]+$/.test(type) || !asked.has(id)) return req.resume(), send(res, 403, { error: 'not asked for' })
+    folder ??= mkdtempSync(join(tmpdir(), 'smat-church-'))
+    const path = join(folder, randomBytes(8).toString('hex')), out = createWriteStream(path)
+    try { await pipeline(req, out) } catch { rmSync(path, { force: true }); return }
+    const f = { path, type, size: out.bytesWritten }
+    files.set(id, f)
+    for (const [old, o] of files) { if (files.size <= 8) break; files.delete(old); rmSync(o.path, { force: true }) } // shortcut: the newest 8 stay, more when churches use more at once
+    asked.get(id)?.slice().forEach(give => give(f))
+    return send(res, 200)
+  }
+  const f = await fileFor(id)
+  if (!f) return send(res, 404, { error: 'no such file' })
+  const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? ''), from = m ? +m[1] : 0, to = Math.min(m?.[2] ? +m[2] : f.size - 1, f.size - 1)
+  if (m && from > to) { res.writeHead(416, { 'content-range': `bytes */${f.size}` }); return res.end() }
+  res.writeHead(m ? 206 : 200, { 'content-type': f.type, 'content-length': to - from + 1, 'accept-ranges': 'bytes', 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox", ...(m && { 'content-range': `bytes ${from}-${to}/${f.size}` }) })
+  await pipeline(createReadStream(f.path, { start: from, end: to }), res).catch(() => {}) // the other computer went to another slide
+}
 
 const isLocal = req => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
 const send = (res, status, body) => {
@@ -86,6 +122,7 @@ export async function findLink(link, get = fetch) {
 /** Returns true if it handled the request. */
 export async function api(req, res, port) {
   const url = new URL(req.url, 'http://x')
+  if (url.pathname === '/screen' || url.pathname === '/words') { res.writeHead(302, { location: '/?view=output&second=1' }); res.end(); return true } // short enough to type on a second computer
   if (!url.pathname.startsWith('/api/')) return false
 
   if (url.pathname === '/api/events') {
@@ -112,6 +149,7 @@ export async function api(req, res, port) {
     broadcast('live', { ...last, now: Date.now() })
     return send(res, 200), true
   }
+  if (url.pathname === '/api/media') return await mediaFile(req, res, url.searchParams.get('id') ?? ''), true
   if (url.pathname === '/api/link') {
     if (!isLocal(req)) return send(res, 403, { error: 'local only' }), true
     return send(res, 200, (await findLink(url.searchParams.get('url') ?? '').catch(() => null)) ?? {}), true

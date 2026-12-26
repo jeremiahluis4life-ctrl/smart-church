@@ -4,7 +4,7 @@ import { parseRef } from './bible.ts'
 import { findMove, findRefsAt, spokenToDigits } from './spot.ts'
 
 /** One stretch of speech: its words, what was on screen when it began and what the app did about it. */
-export type Turn = { at: number; text: string; on?: string; did?: string; asked?: string; answered?: number; bad?: boolean; /** passages put up during this stretch */ put?: string[] }
+export type Turn = { at: number; text: string; on?: string; did?: string; asked?: string; answered?: number; bad?: boolean; /** the AI found what was asked for */ sorted?: boolean; /** passages put up during this stretch */ put?: string[] }
 export type Decision = { action: 'none' | 'open' | 'quote' | 'clear' | 'show' | 'translation' | 'slide'; /** 1-based, in the lineup */ item?: number; /** 1-based */ slide?: number; ref?: string; translation?: string; sure?: boolean; heard?: string }
 
 // The transcriber sometimes slips into another script (Hindi, Arabic…) when it can't make out a word: those words are never what was said.
@@ -28,6 +28,11 @@ export function plain(t: string) {
 }
 
 const ASKING = /\b(?:go(?:ing)? (?:back )?to|turn (?:with me )?to|take us|bring|open (?:to|up|your|the|with)|chapter|(?:scripture|passage|bible)(?! (?:says?|said|tells?|is|it))|wrong|meant?|another|looking for|trying to find|back to|the (?:part|place|one|story) (?:where|that|about|when))\b|\bnot that\b|^no\b/i
+/** Asking for something to be put up, in any words. */
+export const asking = (t: string) => ASKING.test(wordsKey(t))
+/** A passage from another chapter that was up a moment ago (`at`) only comes back when it's asked for: late or reread words never bring it. */
+export const comesBack = (at: number | undefined, ref: string, up: string | undefined, words: string, now = Date.now()) =>
+  !!at && now - at < 15_000 && !!up && !ref.startsWith(`${up.replace(/:.*/, '')}:`) && !asking(words.split(/\s+/).slice(-10).join(' '))
 /**
  * A passage asked for by name stays up while it's being read or explained: "Matthew 7 verse 7"… "ask and ye shall receive" is still Matthew,
  * though those words are also in John 16. For 15 s only the same chapter, a book said by name or a clear new request replaces it.

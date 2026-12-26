@@ -94,7 +94,7 @@ class Site {
       const [name, n, , info] = unpack(body)
       if (name === '_result' && n === 1) { command('releaseStream', 2, null, this.key); command('FCPublish', 3, null, this.key); command('createStream', 4, null) }
       else if (name === '_result' && n === 4) { this.stream = info; s.write(chunks(4, 20, info, 0, pack('publish', 5, null, this.key, 'live'))) }
-      else if (name === 'onStatus' && info?.code === 'NetStream.Publish.Start') { this.live = true; this.liveAt = Date.now(); clearTimeout(late); this.hello(); this.say('live'); this.since ||= Date.now() }
+      else if (name === 'onStatus' && info?.code === 'NetStream.Publish.Start') { this.live = true; this.liveAt = Date.now(); clearTimeout(late); this.hello(); this.catchUp(); this.say('live'); this.since ||= Date.now() }
       else if (name === '_error' && n === 1 || name === 'onStatus' && info?.level === 'error') { this.refusals = 9; s.destroy() }
     })
     s.on(secure ? 'secureConnect' : 'connect', () => { reached = true; s.write(Buffer.concat([Buffer.from([3]), u32(0), u32(0), randomBytes(1528)])) })
@@ -132,6 +132,8 @@ class Site {
     this.write(18, 0, pack('@setDataFrame', 'onMetaData', { width, height, framerate: fps, videocodecid: 7, videodatarate: bitrate / 1000, audiocodecid: 10, audiodatarate: 128, audiosamplerate: 48000, audiosamplesize: 16, stereo: true, encoder: 'SMAT Church' }))
     this.base = null
   }
+  /** Starts from the newest whole picture we have, not the next one: that wait would be black. */
+  catchUp() { if (this.live && !this.over && this.base === null) for (const p of this.show.recent) this.send(...p) }
   write(type, ts, body) { this.socket.write(chunks(type === 9 ? 6 : 4, type, this.stream, ts, body)) }
 
   send(kind, ts, data) {
@@ -178,7 +180,7 @@ export function streamer() {
     const to = Object.entries(sites ?? {}).filter(([n, k]) => Object.hasOwn(SERVERS, n) && clean(k)), f = format ?? {}
     if (!/^[\w-]{6,40}$/.test(id) || !to.length || ![f.width, f.height, f.fps, f.bitrate].every(n => Number.isFinite(n) && n > 0)) return false
     stop()
-    const s = show = { id, format: f, since: Date.now(), fed: Date.now(), level: 0, sites: [], video: null, audio: null }
+    const s = show = { id, format: f, since: Date.now(), fed: Date.now(), level: 0, sites: [], video: null, audio: null, recent: [] }
     s.sites = to.map(([name, key]) => join(s, name, key))
     s.watch = setInterval(() => {
       if (Date.now() - s.fed > 15_000 || s.sites.every(x => x.over)) return stop() // its window is gone, or no site takes it
@@ -214,8 +216,12 @@ export function streamer() {
       const kind = buf[i], ts = buf.readUInt32BE(i + 1), n = buf.readUInt32BE(i + 5), data = buf.subarray(i + 9, i += 9 + n)
       if (data.length !== n) break
       if (kind === 0) { if (s.video?.equals(data)) continue; s.video = Buffer.from(data); for (const x of s.sites) if (x.live && x.base !== null) x.write(9, Math.max(0, ts - x.base), Buffer.concat([Buffer.from([0x17, 0, 0, 0, 0]), s.video])) }
-      else if (kind === 3) s.audio = Buffer.from(data)
-      else for (const x of s.sites) if (!x.over) x.send(kind, ts, data)
+      else if (kind === 3) { const first = !s.audio; s.audio = Buffer.from(data); if (first) for (const x of s.sites) x.catchUp() }
+      else {
+        for (const x of s.sites) if (!x.over) x.send(kind, ts, data)
+        if (kind === 1) s.recent = []
+        if (s.recent.length < 600 && (kind === 1 || s.recent.length)) s.recent.push([kind, ts, data]) // about 2 s; the limit is for a sender that never sends another whole picture
+      }
     }
     return true
   }
