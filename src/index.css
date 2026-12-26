@@ -585,7 +585,7 @@ iframe.screen__media.is-gone { visibility: hidden; } /* cleared or blacked out: 
 .monitor { position: relative; }
 .monitor .screen { box-shadow: 0 0 0 1px var(--line-2), 0 20px 60px rgb(0 0 0 / 0.45); }
 .monitor__badge { position: absolute; top: 10px; left: 10px; z-index: 5; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--live); color: #fff; font-size: 12px; font-weight: 700; display: grid; place-items: center; letter-spacing: 0.02em; }
-.vidbar { display: flex; gap: 6px; }
+.vidbar { display: flex; flex-wrap: wrap; gap: 6px; }
 .transport { display: flex; align-items: center; gap: 10px; }
 .transport .segmented { flex: 1; flex-wrap: nowrap; }
 .transport .segmented button { height: 40px; font-size: 14px; }

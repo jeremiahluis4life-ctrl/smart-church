@@ -43,7 +43,7 @@ export default function App() {
   const [scheduleId, setScheduleId] = useSaved('scheduleId', 'main')
   const [usage, setUsage] = useSaved<Usage[]>('usage', [])
   const [selectedId, setSelectedId] = useSaved<string | null>('selected', null)
-  const [slideWas, setLiveAt] = useSaved<At>('liveAt', null) // stays behind a camera, so Next goes on from there
+  const [slideWas, setLiveAt] = useSaved<At>('liveAt', null) // stays behind a camera or a slide taken off, so Next goes on from there
   const [previewAt, setPreviewAt] = useState<At>(null)
   const heardAt = useRef<At>(null) // the Preview slide the AI put there, not the operator
   const hear = (at: NonNullable<At>) => { heardAt.current = at; setPreviewAt(at); setService(s => s.map(i => (i.id === at.itemId && i.kind === 'scripture' ? { ...i, at: at.index } : i))) }
@@ -66,7 +66,7 @@ export default function App() {
   const [sheet, setSheet] = useState(false)
   const [sermons, setSermons] = useState(false)
   const [sent, setSent] = useSaved<{ slide: Slide | null; theme: Theme; bg?: Background; bgSince?: number; camera?: boolean; held?: Held; under?: Under; part?: number } | null>('sent', null) // no slide: cleared to a blank screen; camera: put there by the switcher, not from the lineup
-  const liveAt = sent?.camera ? null : slideWas
+  const liveAt = sent && (sent.camera || !sent.slide) ? null : slideWas
   const [zoom, setZoom] = useState<{ itemId: string; index: number; edit?: boolean } | null>(null)
   const monitor = useRef<HTMLDivElement>(null), [big, setBig] = useState(false)
   const [layout, setLayout] = useSaved('layout', LAYOUT)
@@ -270,7 +270,18 @@ export default function App() {
     if (m === 'clear' && liveSlide && !liveItem && !sent?.camera) return clearAll() // it was taken out of the lineup, so there is nothing to bring back
     setMode(cur => (cur === m ? 'normal' : m))
   }
-  const clickSlide = (itemId: string, index: number) => (settings.previewFirst ? setPreviewAt({ itemId, index }) : (verseAsk.current++, goLive(itemId, index)))
+  const takenOff = useRef<At>(null)
+  /** A click shows a slide, or takes the one on the screen off. `again`: the second click of a double-click, which must leave a live slide live. */
+  const clickSlide = (itemId: string, index: number, again = false) => {
+    const here = (at: At) => at?.itemId === itemId && at.index === index
+    const back = again && here(takenOff.current)
+    takenOff.current = null
+    if (!again && here(liveAt) && !covered && !liveStale) {
+      takenOff.current = { itemId, index }
+      if (!dropWords()) { verseAsk.current++; setSent({ slide: null, theme: liveTheme, bg: { type: 'css', value: '#000' }, held: leaving() }) }
+    } else if (settings.previewFirst && !back) setPreviewAt({ itemId, index })
+    else { verseAsk.current++; goLive(itemId, index) }
+  }
   /** A live video is made larger where it is: a second copy would start it again. */
   const expand = (at: { itemId: string; index: number; edit?: boolean }) => ((base?.kind === 'web' || sent?.under) && at.itemId === liveAt?.itemId && at.index === liveAt.index && monitor.current?.offsetParent ? monitor.current.showPopover() : setZoom(at))
   const takePreview = () => { if (previewAt) { verseAsk.current++; goLive(previewAt.itemId, previewAt.index) } }
@@ -618,7 +629,7 @@ export default function App() {
           <Empty title={selected.title} body="Audio plays under your slides, not on the screen. It's ready in the Live panel: press Play there to start it." />
         ) : (
           <>
-            <SlideGrid held={sent?.held} video={{ ...video, playing: video.playing && !covered, muted: true, subtitles: false }} onSeek={to => setVideo(v => ({ ...v, seek: { to, n: (v.seek?.n ?? 0) + 1 } }))} notify={notify} item={selected} theme={themeOf(selected)} startedAt={startedAt} liveIndex={liveAt?.itemId === selected.id ? liveAt.index : -1} previewIndex={previewAt?.itemId === selected.id ? previewAt.index : -1} onClick={i => clickSlide(selected.id, i)} onZoom={(i, edit) => expand({ itemId: selected.id, index: i, edit })}
+            <SlideGrid held={sent?.held} video={{ ...video, playing: video.playing && !covered, muted: true, subtitles: false }} onSeek={to => setVideo(v => ({ ...v, seek: { to, n: (v.seek?.n ?? 0) + 1 } }))} notify={notify} item={selected} theme={themeOf(selected)} startedAt={startedAt} liveIndex={liveAt?.itemId === selected.id ? liveAt.index : -1} previewIndex={previewAt?.itemId === selected.id ? previewAt.index : -1} onClick={(i, again) => clickSlide(selected.id, i, again)} onZoom={(i, edit) => expand({ itemId: selected.id, index: i, edit })}
               onAdd={() => { setSlides(selected, [...selected.slides, { kind: 'text', text: '' }]); setZoom({ itemId: selected.id, index: selected.slides.length, edit: true }) }}
               onRemove={i => {
                 const before = selected.slides
@@ -658,14 +669,17 @@ export default function App() {
           </div>
         )}
         {autoNext && liveSlide?.kind === 'countdown' && <AutoNext slide={liveSlide} startedAt={startedAt} next={queuedItem ? (queuedItem.id === liveItem?.id ? 'the slide in Preview' : `“${queuedItem.title}”`) : nextItem?.id === liveItem?.id ? 'the next slide' : `“${nextItem?.title}”`} onStay={() => setStayAt(startedAt)} />}
-        {((base?.kind === 'media' && base.type.startsWith('video')) || (base?.kind === 'web' && videoLink(base.url))) && (
+        {(sent?.under || (isPicture(base) && base?.kind !== 'camera')) && (
           <div className="vidbar">
+            {sent?.under && <button className="btn btn--ghost btn--sm" title={`Take the words off and keep the ${onCamera ? 'camera' : 'video'}`} onClick={dropWords}>Remove words</button>}
+            {base && base.kind !== 'camera' && <>
             {(base.kind !== 'web' || videoLink(base.url)?.remote) && <>
             <button className={`btn btn--sm ${video.playing ? 'btn--ghost' : 'btn--alert'}`} title={video.playing ? undefined : 'Click to play'} onClick={() => setVideo(playPause)}>{video.playing ? 'Pause' : 'Paused'}</button>
             <button className="btn btn--ghost btn--sm" onClick={() => setVideo(v => ({ ...v, token: v.token + 1, playing: true, from: Date.now() }))}>Restart</button>
             </>}
             {fbSilent && !video.muted && base.kind === 'web' ? <FacebookUnmute key={base.url} url={base.url} /> : <button className={`btn btn--sm ${video.muted ? 'btn--alert' : 'btn--ghost'}`} onClick={() => setVideo(v => ({ ...v, muted: !v.muted }))}>{video.muted ? 'Muted' : 'Mute'}</button>}
             {base.kind === 'web' && hasSubtitles && <button className={`btn btn--sm ${video.subtitles ? 'btn--alert' : 'btn--ghost'}`} aria-pressed={!!video.subtitles} title={video.subtitles ? 'Click to hide subtitles' : 'Show subtitles'} onClick={() => setVideo(v => ({ ...v, subtitles: !v.subtitles }))}>{video.subtitles ? 'Subtitles on' : 'Subtitles'}</button>}
+            </>}
           </div>
         )}
         <div className="transport">
@@ -1032,7 +1046,7 @@ function CopyLink({ url, n, notify }: { url: string; n: number; notify: (text: s
 
 const isHeld = (s: Slide | undefined, held?: Held) => !!held && (s?.kind === 'web' ? s.url === held.url : s?.kind === 'media' && s.mediaId === held.mediaId)
 
-function SlideGrid({ held, video, onSeek, item, theme, startedAt, liveIndex, previewIndex, onClick, onZoom, onRemove, onAdd, notify }: { held?: Held; video: Live['video']; onSeek: (to: number) => void; notify: (text: string) => void; item: ServiceItem; theme: Theme; startedAt: number; liveIndex: number; previewIndex: number; onClick: (i: number) => void; onZoom: (i: number, edit?: boolean) => void; onRemove: (i: number) => void; onAdd: () => void }) {
+function SlideGrid({ held, video, onSeek, item, theme, startedAt, liveIndex, previewIndex, onClick, onZoom, onRemove, onAdd, notify }: { held?: Held; video: Live['video']; onSeek: (to: number) => void; notify: (text: string) => void; item: ServiceItem; theme: Theme; startedAt: number; liveIndex: number; previewIndex: number; onClick: (i: number, again: boolean) => void; onZoom: (i: number, edit?: boolean) => void; onRemove: (i: number) => void; onAdd: () => void }) {
   const grid = useRef<HTMLDivElement>(null)
   // Keep the highlighted slide in view, so a voice "verse 7" in a long chapter shows where it went.
   useEffect(() => { (grid.current?.querySelector('.is-preview, .is-live') ?? grid.current?.children[item.at ?? -1])?.scrollIntoView({ block: 'nearest', behavior: document.documentElement.dataset.motion === 'reduced' ? 'auto' : 'smooth' }) }, [previewIndex, liveIndex, item.id])
@@ -1043,7 +1057,7 @@ function SlideGrid({ held, video, onSeek, item, theme, startedAt, liveIndex, pre
         const label = s.kind === 'text' && s.label && !isScriptureLabel(s.label) ? s.label : ''
         return (
           <div key={i} className={`thumb tone--${s.kind === 'text' ? sectionTone(s.label) : 'none'} ${i === liveIndex ? 'is-live' : ''} ${i === previewIndex ? 'is-preview' : ''}`}>
-            <button className="thumb__hit" onClick={() => onClick(i)} onDoubleClick={() => onZoom(i)} aria-label={`Slide ${i + 1}${label ? `, ${label}` : ''}`}>
+            <button className="thumb__hit" onClick={e => onClick(i, e.detail > 1)} title={i === liveIndex ? 'Click to take it off the screen' : undefined} onDoubleClick={() => onZoom(i)} aria-label={`Slide ${i + 1}${label ? `, ${label}` : ''}`}>
               {s.kind === 'audio' ? <div className="screen screen--small audio-thumb">♪ {s.name}</div> : <Screen slide={s} theme={theme} bg={item.bg} startedAt={i === liveIndex ? startedAt : undefined} small held={isHeld(s, held) ? held : undefined} plays={s.kind === 'web' && (i === liveIndex || isHeld(s, held))} video={s.kind !== 'web' ? undefined : i === liveIndex ? video : isHeld(s, held) ? { ...video, playing: false } : undefined} />}
             </button>
             {s.kind === 'web' && i === liveIndex && <TimeBar url={s.url} onSeek={onSeek} />}
