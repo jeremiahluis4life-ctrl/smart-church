@@ -804,54 +804,79 @@ const Empty = ({ title, body, action }: { title: string; body: string; action?: 
 
 // ---------------- Service ----------------
 
+/** Every program and preset, with rename and delete on its own row. What else can be done with the open program sits in its box. */
 function ScheduleMenu({ schedules, current, planId, setSchedules, setScheduleId, notify }: {
   schedules: Schedule[]; current: Schedule; planId?: string; setSchedules: (f: (s: Schedule[]) => Schedule[]) => void; setScheduleId: (id: string) => void; notify: ReturnType<typeof useToast>[0]
 }) {
-  const [renaming, setRenaming] = useState<string | null>(null) // id of the service or preset being renamed
+  const [renaming, setRenaming] = useState<string | null>(null) // id of the program or preset being renamed
   const file = useRef<HTMLInputElement>(null)
+  const programs = schedules.filter(s => !s.preset), presets = schedules.filter(s => s.preset)
   const add = (s: Schedule) => { setSchedules(all => [...all, s]); setScheduleId(s.id) }
-  // Enter submits and unmounts the field before blur fires, so both paths save.
+  const empty = (): Schedule => ({ id: uid(), name: uniqueName(`Program ${new Date().toLocaleDateString()}`, schedules), items: [] })
+  const copy = (items: ServiceItem[]) => items.map(i => ({ ...i, id: uid() }))
+  // Enter saves and removes the field before blur fires, so both paths save.
   const rename = (raw: string) => { const name = raw.trim(); if (name) setSchedules(all => all.map(s => (s.id === renaming ? { ...s, name } : s))); setRenaming(null) }
-  const target = schedules.find(s => s.id === renaming)
-  // The menu hands focus back to its button as it closes, so focus the field after that.
-  const focusName = useCallback((el: HTMLInputElement | null) => { if (el) setTimeout(() => { el.focus(); el.select() }) }, [])
-  if (target)
+  const focusName = useCallback((el: HTMLInputElement | null) => { el?.focus(); el?.select() }, [])
+  const remove = (gone: Schedule) => {
+    const at = schedules.indexOf(gone), k = programs.indexOf(gone), was = gone.id === current.id
+    const blank = !gone.preset && programs.length === 1 ? empty() : undefined // there is always a program to work in
+    setSchedules(all => [...all.filter(s => s.id !== gone.id), ...(blank ? [blank] : [])])
+    if (was) setScheduleId((blank ?? programs[k + 1] ?? programs[k - 1]).id)
+    notify(`Deleted “${programName(gone.name)}”`, { label: 'Undo', run: () => {
+      setSchedules(all => { const back = all.filter(s => s.id !== blank?.id || s.items.length); back.splice(at, 0, gone); return back })
+      if (was) setScheduleId(gone.id)
+    } })
+  }
+  const row = (s: Schedule, close: () => void) => {
+    const n = s.items.filter(i => i.kind !== 'header').length, on = s.id === current.id, name = programName(s.name)
+    const tag = s.preset ? 'Preset · ' : on ? 'On screen · ' : s.id === planId ? 'Planning · ' : ''
     return (
-      <form onSubmit={e => { e.preventDefault(); rename((e.currentTarget.elements.namedItem('name') as HTMLInputElement).value) }}>
-        <input className="field field--sm" name="name" ref={focusName} defaultValue={target.name} aria-label={target.preset ? 'Preset name' : 'Program name'} onBlur={e => rename(e.target.value)} onKeyDown={e => e.key === 'Escape' && setRenaming(null)} />
-      </form>
+      <li key={s.id} className={`prog ${on ? 'is-on' : ''}`}>
+        <div className="prog__row">
+          {renaming === s.id ? (
+            <form onSubmit={e => { e.preventDefault(); rename((e.currentTarget.elements.namedItem('name') as HTMLInputElement).value) }}>
+              <input className="field field--sm" name="name" ref={focusName} defaultValue={name} aria-label={s.preset ? 'Preset name' : 'Program name'} onBlur={e => rename(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setRenaming(null) } }} />
+            </form>
+          ) : (
+            <button type="button" className="prog__open" aria-current={on || undefined} title={name} onClick={() => { if (s.preset) add({ ...s, preset: false, id: uid(), name: `${s.name} · ${new Date().toLocaleDateString()}`, items: copy(s.items) }); else setScheduleId(s.id); close() }}>
+              <Icon name={s.preset ? 'bookmark' : 'folder'} size={16} />
+              <span><strong>{name}</strong><small>{tag}{plural(n, 'item')}</small></span>
+            </button>
+          )}
+          <button type="button" className="prog__x" aria-label={`Rename ${name}`} title="Rename" onClick={() => setRenaming(s.id)}><Icon name="pencil" size={16} /></button>
+          <button type="button" className="prog__x is-delete" aria-label={`Delete ${name}`} title="Delete" disabled={!s.preset && programs.length === 1 && !s.items.length} onClick={() => remove(s)}><Icon name="trash" size={16} /></button>
+        </div>
+        {on && (
+          <div className="prog__tools">
+            <button type="button" onClick={() => { add({ ...s, id: uid(), name: uniqueName(`${s.name} copy`, schedules), items: copy(s.items) }); close() }}><Icon name="copy" size={16} />Duplicate</button>
+            <button type="button" title="Save as a preset, to open again any week" onClick={() => {
+              if (!s.items.length) return notify('Add items first, then save the routine as a preset')
+              const id = uid()
+              setSchedules(all => [...all, { ...s, id, preset: true, items: copy(s.items) }])
+              setRenaming(id) // name it right away; Enter keeps the suggested name
+            }}><Icon name="bookmark" size={16} />Preset</button>
+            <button type="button" onClick={() => { close(); setTimeout(() => window.print(), 200) }}><Icon name="print" size={16} />Print</button>
+            <button type="button" onClick={() => { download(`${s.name}.smartchurch.json`, JSON.stringify({ app: 'smart-church-service', ...s })); close() }}><Icon name="download" size={16} />Save file</button>
+          </div>
+        )}
+      </li>
     )
+  }
   return (
     <>
-      <Dropdown align="right" wide label={<><Icon name="folder" size={14} /> Programs</>} items={[
-        ...schedules.filter(s => !s.preset).map(s => ({ label: <ServiceRow s={s} tag={s.id === current.id ? 'On screen' : s.id === planId ? 'Planning' : undefined} />, active: s.id === current.id, onSelect: () => setScheduleId(s.id) })),
-        ...(schedules.some(s => s.preset) ? ['divider' as const, ...schedules.filter(s => s.preset).map(s => ({
-          label: <ServiceRow s={s} preset onRename={() => setRenaming(s.id)} onRemove={() => { setSchedules(all => all.filter(x => x.id !== s.id)); notify(`Deleted preset “${s.name}”`, { label: 'Undo', run: () => setSchedules(all => [...all, s]) }) }} />, onSelect: () => { add({ ...s, preset: false, id: uid(), name: `${s.name} · ${new Date().toLocaleDateString()}`, items: s.items.map(i => ({ ...i, id: uid() })) }); notify(`Opened preset “${s.name}”. Ready to present.`) },
-        }))] : []),
-        'divider',
-        { label: <><Icon name="plus" size={14} /> New empty program</>, onSelect: () => add({ id: uid(), name: uniqueName(`Program ${new Date().toLocaleDateString()}`, schedules), items: [] }) },
-        'divider',
-        { label: <><Icon name="bookmark" size={14} /> Save this program as a preset</>, onSelect: () => {
-          if (!current.items.length) return notify('Add items first, then save the routine as a preset')
-          const id = uid()
-          setSchedules(all => [...all, { ...current, id, preset: true, items: current.items.map(i => ({ ...i, id: uid() })) }])
-          setRenaming(id) // name it right away; Enter keeps the suggested name
-          notify('Preset saved. Name it, then open it any week from Programs.')
-        } },
-        { label: 'Duplicate this program', onSelect: () => add({ ...current, id: uid(), name: uniqueName(`${current.name} copy`, schedules), items: current.items.map(i => ({ ...i, id: uid() })) }) },
-        { label: 'Rename this program', onSelect: () => setRenaming(current.id) },
-        { label: 'Print this program', onSelect: () => window.print() },
-        { label: 'Save this program to a file', onSelect: () => download(`${current.name}.smartchurch.json`, JSON.stringify({ app: 'smart-church-service', ...current })) },
-        { label: 'Open a program from a file', onSelect: () => file.current?.click() },
-        ...(schedules.length > 1 ? ['divider' as const, {
-          label: 'Delete this program', danger: true, onSelect: () => {
-            const gone = current
-            setSchedules(all => all.filter(s => s.id !== gone.id))
-            setScheduleId(schedules.find(s => s.id !== gone.id)!.id)
-            notify(`Deleted “${gone.name}”`, { label: 'Undo', run: () => add(gone) })
-          },
-        }] : []),
-      ]} />
+      <Dropdown align="right" label={<><Icon name="folder" size={14} /> Programs</>} panel={{ title: 'Programs', body: close => (
+        <>
+          <ul className="progs">
+            {programs.map(s => row(s, close))}
+            {!!presets.length && <li className="dropdown__div" role="separator" />}
+            {presets.map(s => row(s, close))}
+          </ul>
+          <div className="progs__foot">
+            <button type="button" className="btn btn--solid" onClick={() => { add(empty()); close() }}><Icon name="plus" size={16} />New program</button>
+            <button type="button" className="btn btn--ghost" onClick={() => { file.current?.click(); close() }}><Icon name="file" size={16} />Open file</button>
+          </div>
+        </>
+      ) }} />
       <input ref={file} type="file" accept=".json,application/json" hidden onChange={async e => {
         try {
           const data = JSON.parse((await e.target.files![0].text()))
@@ -1146,19 +1171,6 @@ function uniqueName(base: string, all: Schedule[]) {
   let name = base, n = 2
   while (all.some(s => s.name === name)) name = `${base} (${n++})`
   return name
-}
-
-function ServiceRow({ s, preset, tag, onRename, onRemove }: { s: Schedule; preset?: boolean; tag?: string; onRename?: () => void; onRemove?: () => void }) {
-  const n = s.items.filter(i => i.kind !== 'header').length
-  return (
-    <span className="svc-row">
-      <Icon name={preset ? 'bookmark' : 'folder'} size={14} />
-      <span className="svc-row__name">{programName(s.name)}</span>
-      <small>{preset ? 'Preset · ' : tag ? `${tag} · ` : ''}{n} item{n === 1 ? '' : 's'}</small>
-      {onRename && <span role="button" tabIndex={-1} className="svc-row__x" aria-label={`Rename preset ${s.name}`} title="Rename" onClick={e => { e.stopPropagation(); onRename() }}><Icon name="pencil" size={14} /></span>}
-      {onRemove && <span role="button" tabIndex={-1} className="svc-row__x" aria-label={`Delete preset ${s.name}`} onClick={e => { e.stopPropagation(); onRemove() }}><Icon name="trash" size={14} /></span>}
-    </span>
-  )
 }
 
 /** What can be read on a slide: its text, or the words printed on an imported page. */

@@ -167,10 +167,11 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
   return <button ref={box} type="button" role="switch" aria-checked={checked} aria-label={label} className={`toggle ${checked ? 'is-on' : ''}`} onClick={() => onChange(!checked)}><span /></button>
 }
 
-/** Custom dropdown with keyboard support (↑ ↓ Enter Esc). */
-export function Dropdown({ label, items, align = 'left', wide }: {
+/** Custom dropdown with keyboard support (↑ ↓ Enter Esc). `panel` shows something of its own in place of a list. */
+export function Dropdown({ label, items = [], panel, align = 'left', wide }: {
   label: ReactNode
-  items: ({ label: ReactNode; onSelect: () => void; active?: boolean; danger?: boolean } | 'divider')[]
+  panel?: { title: string; body: (close: () => void) => ReactNode }
+  items?: ({ label: ReactNode; onSelect: () => void; active?: boolean; danger?: boolean } | 'divider')[]
   align?: 'left' | 'right'
   wide?: boolean
 }) {
@@ -178,7 +179,7 @@ export function Dropdown({ label, items, align = 'left', wide }: {
   const [focus, setFocus] = useState(0)
   const [pos, setPos] = useState<React.CSSProperties>({})
   const root = useRef<HTMLDivElement>(null)
-  const menu = useRef<HTMLUListElement>(null)
+  const menu = useRef<HTMLUListElement & HTMLDivElement>(null)
   const glow = useRef<HTMLLIElement>(null)
 
   // The menu lives on <body> so panel edges can't clip it; place it by the button and keep it inside the window.
@@ -189,11 +190,15 @@ export function Dropdown({ label, items, align = 'left', wide }: {
     const w = Math.max(minW, menu.current.scrollWidth)
     const h = menu.current.offsetHeight
     const gap = 6, edge = 8
+    if (panel) { // as tall as the window allows, so nothing is hidden below the edge; its list scrolls inside
+      const width = Math.min(340, innerWidth - edge * 2)
+      return setPos({ position: 'fixed', width, left: Math.min(Math.max(edge, align === 'right' ? b.right - width : b.left), innerWidth - width - edge), top: b.bottom + gap, maxHeight: innerHeight - b.bottom - gap - edge, transformOrigin: 'top' })
+    }
     let left = align === 'right' ? b.right - w : b.left
     left = Math.min(Math.max(edge, left), innerWidth - w - edge)
     const below = b.bottom + gap + h <= innerHeight - edge || b.top < h + gap + edge
     setPos({ position: 'fixed', left, top: below ? b.bottom + gap : b.top - gap - h, minWidth: minW, maxWidth: innerWidth - edge * 2, maxHeight: Math.min(360, innerHeight - edge * 2), transformOrigin: below ? 'top' : 'bottom' })
-  }, [align, wide])
+  }, [align, wide, !!panel])
   useLayoutEffect(() => { if (open) place() }, [open, place])
   useEffect(() => {
     if (!open) return
@@ -217,12 +222,15 @@ export function Dropdown({ label, items, align = 'left', wide }: {
   useEffect(() => {
     if (!open) return
     const close = (e: PointerEvent) => !root.current?.contains(e.target as Node) && !menu.current?.contains(e.target as Node) && setOpen(false)
-    addEventListener('pointerdown', close)
-    return () => removeEventListener('pointerdown', close)
+    // The button that had focus can go away (a deleted row), so Escape is caught from anywhere, before the app's own shortcuts.
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !root.current?.contains(e.target as Node) && !menu.current?.contains(e.target as Node)) { e.stopPropagation(); setOpen(false) } }
+    addEventListener('pointerdown', close); addEventListener('keydown', esc, true)
+    return () => { removeEventListener('pointerdown', close); removeEventListener('keydown', esc, true) }
   }, [open])
 
   const onKey = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') setOpen(false)
+    if (e.key === 'Escape') { setOpen(false); if (panel) root.current?.querySelector('button')?.focus() }
+    else if (panel) return
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       if (!open) setOpen(true)
@@ -238,10 +246,10 @@ export function Dropdown({ label, items, align = 'left', wide }: {
   let n = -1
   return (
     <div className="dropdown" ref={root} onKeyDown={onKey}>
-      <button type="button" className="dropdown__btn" aria-haspopup="menu" aria-expanded={open} aria-controls={id} onClick={() => { setOpen(o => !o); setFocus(Math.max(0, actions.findIndex(a => a.active))) }}>
+      <button type="button" className="dropdown__btn" aria-haspopup={panel ? 'dialog' : 'menu'} aria-expanded={open} aria-controls={id} onClick={() => { setOpen(o => !o); setFocus(Math.max(0, actions.findIndex(a => a.active))) }}>
         <span className="dropdown__label">{label}</span> <Icon name="chevronDown" size={14} className="dropdown__chev" />
       </button>
-      {createPortal(<ul id={id} ref={menu} role="menu" style={pos} onKeyDown={onKey} className={`dropdown__menu dropdown__menu--portal ${open ? 'is-open' : ''}`}>
+      {createPortal(panel ? <div id={id} ref={menu} role="dialog" aria-label={panel.title} inert={!open} style={pos} onKeyDown={onKey} className={`dropdown__menu dropdown__menu--portal dropdown__menu--panel ${open ? 'is-open' : ''}`}>{open && panel.body(() => setOpen(false))}</div> : <ul id={id} ref={menu} role="menu" style={pos} onKeyDown={onKey} className={`dropdown__menu dropdown__menu--portal ${open ? 'is-open' : ''}`}>
         <li ref={glow} className="dropdown__glow" role="none" />
         {items.map((it, i) => {
           if (it === 'divider') return <li key={i} className="dropdown__div" role="separator" />

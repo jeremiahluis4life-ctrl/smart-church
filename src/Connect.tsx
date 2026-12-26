@@ -27,6 +27,19 @@ const ID = 'connect-guide'
 let turn: (way: string) => void = () => {}
 export const openGuide = (way?: string) => { if (way) turn(way); document.getElementById(ID)?.showPopover() }
 
+/** The second computer's address. Copied with http:// so it can be tapped when it's sent in a chat. */
+function Address({ at }: { at: string }) {
+  const [copied, setCopied] = useState(false), text = useRef<HTMLElement>(null)
+  useEffect(() => { if (!copied) return; const t = setTimeout(setCopied, 2000, false); return () => clearTimeout(t) }, [copied])
+  const copy = async () => { try { await navigator.clipboard.writeText(`http://${at}`); setCopied(true) } catch { getSelection()?.selectAllChildren(text.current!) } } // not allowed to copy: select it, ready for Ctrl + C
+  return (
+    <span className="hookup__at">
+      <code ref={text}>{at}</code>
+      <button type="button" className="btn btn--ghost btn--sm" onClick={copy}><Icon key={String(copied)} name={copied ? 'check' : 'copy'} size={14} /><span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span></button>
+    </span>
+  )
+}
+
 /** How to plug in projectors, for someone who has never done it. */
 export function ConnectGuide() {
   const [way, setWay] = useState('Same picture'), [at, setAt] = useState<string>(), box = useRef<HTMLDivElement>(null), { say, chain, steps, tip } = WAYS[way]
@@ -39,7 +52,7 @@ export function ConnectGuide() {
       <Seg full label="What do you want?" value={way} options={Object.keys(WAYS)} onChange={setWay} />
       <p>{say}</p>
       <div className="cam__chain" aria-hidden="true">{chain.map(([icon, name]) => <span key={name}><i><Icon name={icon} size={18} /></i>{name}</span>)}</div>
-      <ol>{steps.map(s => <li key={s}>{s}{s.endsWith('this:') && <code>{at === undefined ? 'This needs the Windows app' : at || 'Join the Wi-Fi first'}</code>}</li>)}</ol>
+      <ol>{steps.map(s => <li key={s}>{s}{s.endsWith('this:') && (at ? <Address at={at} /> : <code>{at === undefined ? 'This needs the Windows app' : 'Join the Wi-Fi first'}</code>)}</li>)}</ol>
       {way === 'Wi-Fi' && <button type="button" className="btn btn--primary btn--sm" onClick={() => openScreens('second')}>Choose what it shows</button>}
       <p className="muted">{tip}</p>
     </div>
