@@ -669,17 +669,14 @@ export default function App() {
           </div>
         )}
         {autoNext && liveSlide?.kind === 'countdown' && <AutoNext slide={liveSlide} startedAt={startedAt} next={queuedItem ? (queuedItem.id === liveItem?.id ? 'the slide in Preview' : `“${queuedItem.title}”`) : nextItem?.id === liveItem?.id ? 'the next slide' : `“${nextItem?.title}”`} onStay={() => setStayAt(startedAt)} />}
-        {(sent?.under || (isPicture(base) && base?.kind !== 'camera')) && (
+        {base && base.kind !== 'camera' && isPicture(base) && (
           <div className="vidbar">
-            {sent?.under && <button className="btn btn--ghost btn--sm" title={`Take the words off and keep the ${onCamera ? 'camera' : 'video'}`} onClick={dropWords}>Remove words</button>}
-            {base && base.kind !== 'camera' && <>
             {(base.kind !== 'web' || videoLink(base.url)?.remote) && <>
             <button className={`btn btn--sm ${video.playing ? 'btn--ghost' : 'btn--alert'}`} title={video.playing ? undefined : 'Click to play'} onClick={() => setVideo(playPause)}>{video.playing ? 'Pause' : 'Paused'}</button>
             <button className="btn btn--ghost btn--sm" onClick={() => setVideo(v => ({ ...v, token: v.token + 1, playing: true, from: Date.now() }))}>Restart</button>
             </>}
             {fbSilent && !video.muted && base.kind === 'web' ? <FacebookUnmute key={base.url} url={base.url} /> : <button className={`btn btn--sm ${video.muted ? 'btn--alert' : 'btn--ghost'}`} onClick={() => setVideo(v => ({ ...v, muted: !v.muted }))}>{video.muted ? 'Muted' : 'Mute'}</button>}
             {base.kind === 'web' && hasSubtitles && <button className={`btn btn--sm ${video.subtitles ? 'btn--alert' : 'btn--ghost'}`} aria-pressed={!!video.subtitles} title={video.subtitles ? 'Click to hide subtitles' : 'Show subtitles'} onClick={() => setVideo(v => ({ ...v, subtitles: !v.subtitles }))}>{video.subtitles ? 'Subtitles on' : 'Subtitles'}</button>}
-            </>}
           </div>
         )}
         <div className="transport">
