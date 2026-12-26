@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SMΛT Church: church presentation software that listens to the preacher</title>
+<meta name="description" content="Songs, Bible verses, videos and countdowns on your church’s screen, run from one Windows laptop. When the preacher names a verse, the AI finds it.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="SMΛT Church: church presentation software that listens to the preacher">
+<meta property="og:description" content="Songs, Bible verses, videos and countdowns on your church’s screen. When the preacher names a verse, the AI finds it.">
+<meta property="og:url" content="https://jeremiahluis4life-ctrl.github.io/smart-church-site/">
+<meta property="og:image" content="https://jeremiahluis4life-ctrl.github.io/smart-church-site/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://jeremiahluis4life-ctrl.github.io/smart-church-site/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#050506">
+<link rel="preload" href="assets/fonts/onest.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/page.css">
+<script type="module" src="assets/page.js"></script>
+</head>
+<body>
+<!-- hero: interactive (the product itself) · nav: minimal top morph · buttons: arrow shift · footer: stretching letters -->
+<svg hidden>
+  <symbol id="mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v15M6 13l6 6 6-6"/></symbol>
+  <symbol id="left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4M10 6l-6 6 6 6"/></symbol>
+  <symbol id="right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16M14 6l6 6-6 6"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+</svg>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav glass">
+  <a class="logo" href="#main" aria-label="SMAT Church, top of the page"><span class="logo__name"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2v5M9.5 4.5h5" stroke-linecap="round"/><path d="M4 21V11l8-4 8 4v10" stroke-linejoin="round"/><path d="M10 21v-4a2 2 0 0 1 4 0v4"/></svg>SMΛT Church</span><canvas aria-hidden="true"></canvas></a>
+  <button class="nav__menu" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="links"><span aria-hidden="true"><b>Menu</b><b>Close</b></span><i></i><i></i></button>
+  <nav id="links" aria-label="Main">
+    <div class="nav__links">
+      <a href="#listens">AI listening</a><a href="#app">The app</a><a href="#plans">Plans</a><a href="#questions">Questions</a><a href="app/">Open in browser</a>
+      <a class="btn btn--solid" href="#install"><span>Download</span><b aria-hidden="true"><svg><use href="#down"/></svg><svg><use href="#down"/></svg></b></a>
+    </div>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="room" aria-label="Try the screen">
+    <canvas class="room__light" width="160" height="68" aria-hidden="true"></canvas>
+    <div class="wall" aria-hidden="true"></div>
+    <div class="screen">
+      <canvas class="is-live" data-bg="ember" aria-hidden="true"></canvas>
+      <div class="slide">
+        <h1>Church presentation software that listens to the preacher</h1>
+        <p class="slide__said" aria-live="polite" hidden></p>
+      </div>
+    </div>
+    <div class="beam" aria-hidden="true"></div>
+    <div class="floor" aria-hidden="true"><canvas width="320" height="136"></canvas></div>
+    <form class="desk glass" role="search">
+      <button class="btn btn--solid mic" type="button" aria-pressed="false"><svg aria-hidden="true"><use href="#mic"/></svg><i class="wave" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b></i><span>Say “open John 3:16”</span></button>
+      <div class="desk__field">
+        <input type="text" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="80" aria-label="Put a Bible verse on the screen" placeholder="or type joh3 16">
+        <output aria-hidden="true"></output>
+        <button class="desk__clear" type="button" aria-label="Clear" hidden><svg><use href="#x"/></svg></button>
+      </div>
+      <div class="desk__steps">
+        <button class="round" type="button" data-step="-1" aria-label="Previous slide"><svg><use href="#left"/></svg></button>
+        <button class="round" type="button" data-step="1" aria-label="Next slide"><svg><use href="#right"/></svg></button>
+      </div>
+      <div class="looks" role="radiogroup" aria-label="Background">
+        <button type="button" role="radio" value="ember" aria-checked="true" aria-label="Holy fire" style="--a:#ff7a2e;--b:#170806"></button>
+        <button type="button" role="radio" value="sunrise" aria-checked="false" tabindex="-1" aria-label="Sunrise" style="--a:#ffb066;--b:#2a2550"></button>
+        <button type="button" role="radio" value="dust" aria-checked="false" tabindex="-1" aria-label="Golden dust" style="--a:#c98f3e;--b:#1c1209"></button>
+        <button type="button" role="radio" value="northern" aria-checked="false" tabindex="-1" aria-label="Northern lights" style="--a:#35c98d;--b:#1a1440"></button>
+        <button type="button" role="radio" value="heavens" aria-checked="false" tabindex="-1" aria-label="Night sky" style="--a:#5a6fb8;--b:#0a0d22"></button>
+      </div>
+    </form>
+    <div class="under">
+      <p class="quick">Three letters and the numbers are enough <span><button type="button">joh3 16</button><button type="button">psa23</button><button type="button">rom8 28</button></span></p>
+      <p class="desk__note" role="status"></p>
+    </div>
+    <div class="room__foot">
+      <p>Songs, Bible verses, videos and countdowns, all run from one laptop. When the preacher names a verse, the AI finds it.</p>
+      <a class="btn btn--solid" href="#install"><span>Download for Windows</span><b aria-hidden="true"><svg><use href="#down"/></svg><svg><use href="#down"/></svg></b></a>
+    </div>
+  </section>
+
+  <section class="wrap hear" id="listens">
+    <div class="head">
+      <h2>Say it, and it’s there</h2>
+      <p>Name a verse, quote a line or just say “next verse”. The AI finds it, and follows your songs and slides too. You can always take over with one click.</p>
+    </div>
+    <div class="hear__lines">
+      <button class="hear__line" type="button" aria-pressed="true">“Turn with me to Psalm forty-six, verse ten.”</button>
+      <button class="hear__line" type="button" aria-pressed="false">“For God so loved the world…”</button>
+      <button class="hear__line" type="button" aria-pressed="false">“Next verse.”</button>
+    </div>
+    <div class="hear__room"><div class="screen"><canvas data-bg="northern" aria-hidden="true"></canvas><div class="slide"><p class="slide__said is-verse"></p></div></div></div>
+  </section>
+
+  <section class="wrap" id="app">
+    <div class="head">
+      <h2>The whole service in one window</h2>
+      <p>The lineup, your library, the slides and the live screen stay side by side. It follows your computer’s light or dark setting. Drag across to see both.</p>
+    </div>
+    <div class="both">
+      <img src="img/app/app-dark.webp" width="2184" height="1365" alt="SMΛT Church in dark: the lineup on the left, moving backgrounds in the library, Psalm 23 slides in the middle and Amazing Grace live on the right">
+      <img class="both__light" src="img/app/app-light.webp" width="2184" height="1365" alt="The same window in light">
+      <input type="range" min="0" max="100" value="62" aria-label="Show more dark or more light">
+      <i aria-hidden="true"><svg><use href="#left"/></svg><svg><use href="#right"/></svg></i>
+    </div>
+  </section>
+
+  <section class="looksband">
+    <div class="wrap head">
+      <h2>Moving backgrounds<br>and animated words</h2>
+      <div class="pair"><button class="round" type="button" data-rail="-1" aria-label="Back"><svg><use href="#left"/></svg></button><button class="round round--on" type="button" data-rail="1" aria-label="More backgrounds"><svg><use href="#right"/></svg></button></div>
+    </div>
+    <div class="curve" tabindex="0" role="group" aria-roledescription="gallery" aria-label="Moving backgrounds. Use the left and right arrow keys">
+      <figure><canvas data-look="sea"></canvas><figcaption>Evening sea</figcaption></figure>
+      <figure><canvas data-look="peaks"></canvas><figcaption>Misty mountains</figcaption></figure>
+      <figure><canvas data-look="chapel"></canvas><figcaption>Chapel window</figcaption></figure>
+      <figure><canvas data-look="heaven"></canvas><figcaption>Above the clouds</figcaption></figure>
+      <figure><canvas data-look="ember"></canvas><figcaption>Holy fire</figcaption></figure>
+      <figure><canvas data-look="northern"></canvas><figcaption>Northern lights</figcaption></figure>
+      <figure><canvas data-look="candle"></canvas><figcaption>Candlelight</figcaption></figure>
+      <figure><canvas data-look="silk"></canvas><figcaption>Silk</figcaption></figure>
+      <figure><canvas data-look="cross"></canvas><figcaption>Light of the cross</figcaption></figure>
+      <figure><canvas data-look="gold"></canvas><figcaption>Gold marble</figcaption></figure>
+      <figure><canvas data-look="heavens"></canvas><figcaption>Night sky</figcaption></figure>
+      <figure><canvas data-look="fluted"></canvas><figcaption>Ribbed glass</figcaption></figure>
+    </div>
+    <p class="curve__name" aria-live="polite"></p>
+  </section>
+
+  <section class="wrap" id="screens">
+    <div class="head">
+      <h2>One press changes every screen</h2>
+      <p>The church, the preacher and the people watching at home each see their own view. Press Next here, or from your phone on the church Wi-Fi.</p>
+      <div class="pair"><button class="round" type="button" data-out="-1" aria-label="Previous slide on every screen"><svg><use href="#left"/></svg></button><button class="round round--on" type="button" data-out="1" aria-label="Next slide on every screen"><svg><use href="#right"/></svg></button></div>
+    </div>
+    <div class="outs">
+      <figure class="outs__main"><div class="outs__pic"><img class="is-on" src="img/app/projector1.webp" loading="lazy" width="1664" height="936" alt="The projector showing verse 1 of Amazing Grace"><img src="img/app/projector2.webp" loading="lazy" width="1664" height="936" alt="The projector showing verse 2 of Amazing Grace" aria-hidden="true"><img src="img/app/projector3.webp" loading="lazy" width="1664" height="936" alt="The projector showing verse 3 of Amazing Grace" aria-hidden="true"><img src="img/app/projector4.webp" loading="lazy" width="1664" height="936" alt="The projector showing verse 4 of Amazing Grace" aria-hidden="true"></div><figcaption>Projector</figcaption></figure>
+      <figure><div class="outs__pic"><img class="is-on" src="img/app/stage1.webp" loading="lazy" width="1664" height="936" alt="The stage display with the words now, what comes next and the time, on verse 1 of Amazing Grace"><img src="img/app/stage2.webp" loading="lazy" width="1664" height="936" alt="The stage display with the words now, what comes next and the time, on verse 2 of Amazing Grace" aria-hidden="true"><img src="img/app/stage3.webp" loading="lazy" width="1664" height="936" alt="The stage display with the words now, what comes next and the time, on verse 3 of Amazing Grace" aria-hidden="true"><img src="img/app/stage4.webp" loading="lazy" width="1664" height="936" alt="The stage display with the words now, what comes next and the time, on verse 4 of Amazing Grace" aria-hidden="true"></div><figcaption>Stage display</figcaption></figure>
+      <figure><div class="outs__pic outs__pic--video"><canvas data-bg="bokeh" aria-hidden="true"></canvas><img class="is-on" src="img/app/lower1.webp" loading="lazy" width="1664" height="936" alt="The words in a strip over the live video, on verse 1 of Amazing Grace"><img src="img/app/lower2.webp" loading="lazy" width="1664" height="936" alt="The words in a strip over the live video, on verse 2 of Amazing Grace" aria-hidden="true"><img src="img/app/lower3.webp" loading="lazy" width="1664" height="936" alt="The words in a strip over the live video, on verse 3 of Amazing Grace" aria-hidden="true"><img src="img/app/lower4.webp" loading="lazy" width="1664" height="936" alt="The words in a strip over the live video, on verse 4 of Amazing Grace" aria-hidden="true"></div><figcaption>Live stream</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="wrap sermons" id="sermons">
+    <div class="head">
+      <h2>Every sermon, written down</h2>
+      <p>The AI types while you preach. Afterwards, AI cleanup takes out the mistakes, and you can edit it, copy it or save it as a PDF. You can record the sound as well.</p>
+    </div>
+    <button class="shot shot--sermon" type="button" aria-label="Open the sermon picture larger"><picture><source srcset="img/app/sermon-light.webp" media="(prefers-color-scheme: light)"><img src="img/app/sermon-dark.webp" loading="lazy" width="1014" height="887" alt="A sermon called The Lord is my shepherd, in neat paragraphs, with Save as PDF and AI cleanup"></picture></button>
+  </section>
+
+  <section class="wrap account" id="account">
+    <div class="head">
+      <h2>Your church’s name goes up as you type it</h2>
+      <p>Set up takes a church name, an email and a password. Sign in on another computer and your plan comes with you.</p>
+      <div class="pill" role="tablist" aria-label="Account screens"><button type="button" role="tab" aria-selected="true" aria-controls="acc-up">Create account</button><button type="button" role="tab" aria-selected="false" tabindex="-1" aria-controls="acc-in">Sign in</button></div>
+    </div>
+    <div class="account__stack">
+      <div class="account__pic is-on" id="acc-up" role="tabpanel"><button class="shot" type="button" aria-label="Open the create account picture larger"><picture><source srcset="img/app/signup-light.webp" media="(prefers-color-scheme: light)"><img src="img/app/signup-dark.webp" loading="lazy" width="1470" height="1320" alt="Create account: the name Grace Chapel shines on a projected screen beside the church, email and password fields"></picture></button></div>
+      <div class="account__pic" id="acc-in" role="tabpanel" inert><button class="shot" type="button" aria-label="Open the sign in picture larger"><picture><source srcset="img/app/signin-light.webp" media="(prefers-color-scheme: light)"><img src="img/app/signin-dark.webp" loading="lazy" width="1470" height="1320" alt="Sign in: Welcome back on the projected screen beside the email and password fields"></picture></button></div>
+    </div>
+  </section>
+
+  <section class="wrap" id="plans">
+    <div class="head">
+      <h2>Start free. Add the AI when you want it</h2>
+      <p>Free runs a full Sunday service. Premium adds the AI, sermons and streaming. Pro is for bigger churches. Both are coming soon, and until then everything is open for free.</p>
+    </div>
+    <div class="plans"><button class="shot" type="button" aria-label="Open the plans picture larger"><picture><source srcset="img/app/plans-light.webp" media="(prefers-color-scheme: light)"><img src="img/app/plans-dark.webp" loading="lazy" width="1470" height="1320" alt="The plans page. Free: ₦0, 1 user, 1 GB. Premium, coming soon: 10 hours of AI, 2 users, 10 GB. Pro, coming soon: 25 hours of AI, 3 users, 50 GB."></picture></button></div>
+  </section>
+
+  <section class="band" id="install">
+    <div class="wrap band__in">
+      <div>
+        <h2>Works with the internet off</h2>
+        <p>68 hymns, the King James and World English Bibles, your songs and your slides are saved on the laptop. Only the AI and online search need internet.</p>
+        <a class="btn btn--solid" href="https://github.com/jeremiahluis4life-ctrl/smart-church-site/releases/latest/download/SMAT-Church-Setup.exe"><span>Download for Windows</span><b aria-hidden="true"><svg><use href="#down"/></svg><svg><use href="#down"/></svg></b></a>
+        <p class="band__or">Using a Mac or Chromebook? <a href="app/">Open it in your browser</a></p>
+      </div>
+      <ol>
+        <li><h3>Download the installer</h3><p>About 130 MB, for 64-bit Windows 10 and 11.</p></li>
+        <li><h3>Run it</h3><p>If Windows says it protected your PC, choose More info, then Run anyway. Allow private networks, so your phone can connect.</p></li>
+        <li><h3>Plug in the projector</h3><p>Open SMΛT Church, choose Outputs, then Projector.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="wrap faq" id="questions">
+    <h2>Questions churches ask</h2>
+    <div>
+      <details name="faq"><summary>Is there a Mac or iPhone app?</summary><p>Not yet. On a Mac, use the browser version. With the Windows app, any phone on the same Wi-Fi works as the remote, iPhones included.</p></details>
+      <details name="faq"><summary>Can I show modern worship songs?</summary><p>Yes. Paste or import the words under your church’s CCLI licence. Only hymns that are free for anyone to use come built in.</p></details>
+      <details name="faq"><summary>Can I use other Bible translations?</summary><p>Yes. There are more than 1,500 online, in many languages, and you can save the ones you use for offline. You can also add a Bible file your church has a licence for.</p></details>
+      <details name="faq"><summary>Where are our songs and sermons kept?</summary><p>On your laptop. Settings has a backup file for your songs and services that you can copy to a USB stick. Download sermons from the Sermons page.</p></details>
+      <details name="faq"><summary>What happens to the sound when the AI listens?</summary><p>It goes over the internet to Google’s AI, which turns it into words. When the AI is off, nothing is sent. Speaking a verse on this page works the same way, and only while the microphone button is red.</p></details>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <nav class="foot__name" aria-label="Footer">
+    <div class="foot__col"><svg aria-hidden="true"><path/></svg><div><a href="#listens">AI listening</a><a href="#app">The app</a><a href="#screens">Screens</a><a href="#sermons">Sermons</a></div></div>
+    <div class="foot__col"><svg aria-hidden="true"><path/></svg></div>
+    <div class="foot__col"><svg aria-hidden="true"><path/></svg><div><a href="#plans">Plans</a><a href="#install">Install</a><a href="#questions">Questions</a><a href="app/">Open in browser</a></div></div>
+    <div class="foot__col"><svg aria-hidden="true"><path/></svg><div><a href="https://github.com/jeremiahluis4life-ctrl/smart-church-site/releases/latest/download/SMAT-Church-Setup.exe">Download</a><span>© 2026 SMΛT Church</span></div></div>
+  </nav>
+</footer>
+
+<dialog class="zoom" aria-label="Larger picture"><img alt=""><button class="round round--on" type="button" aria-label="Close"><svg><use href="#x"/></svg></button></dialog>
+</body>
+</html>
