@@ -301,7 +301,9 @@ assert.equal(findMove('can we have the last verse of that chapter'), undefined, 
   assert.deepEqual(await call({ text: 'the Lord is my shepherd I shall not want' }, { verses: ['Psalm 23:1'] }), { transcript: '', quotes: [], verses: ['Psalm 23:1'] })
 }
 { // Sermons: words fill a part, a finished or edited part is left alone, and an answer that shortens the sermon isn't used
-  const { addWords, tidied, clock, paragraphs, changes, places } = await import('./src/sermon.ts')
+  const { addWords, tidied, clock, paragraphs, changes, places, spent, backAt } = await import('./src/sermon.ts')
+  assert.ok(spent(['a 429 day', 'b 429 day']) && !spent(['a 429 day', 'b 503']) && !spent([]) && !spent())
+  assert.equal(backAt(new Date('2026-12-26T15:42:00Z')), new Date('2026-12-27T08:00:00Z').toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) // 9:00 in Nigeria
   let s = { id: 'a', at: 0, last: 0, title: '', parts: [], recs: [] }
   s = addWords(addWords(s, 'Praise the Lord.', 1), 'Turn to John 3.', 2)
   assert.deepEqual([s.parts, s.last], [[{ raw: 'Praise the Lord. Turn to John 3.' }], 2])

@@ -43,7 +43,7 @@ export type Theme = {
 
 export type Song = { id: string; title: string; author: string; lyrics: string; copyright?: string; ccli?: string; arrangement?: string; lines?: number }
 export type ItemKind = 'song' | 'scripture' | 'media' | 'countdown' | 'clock' | 'header' | 'text' | 'camera' | 'web' | 'audio' | 'pdf' | 'title'
-export type ServiceItem = { id: string; title: string; kind: ItemKind; songId?: string; themeId: string; slides: Slide[]; notes?: string; bg?: Background; source?: string; /** Scripture typed in the Bible tab and not yet shown or kept: the next lookup replaces it. */ draft?: boolean }
+export type ServiceItem = { id: string; title: string; kind: ItemKind; songId?: string; themeId: string; slides: Slide[]; notes?: string; bg?: Background; source?: string; /** Scripture typed in the Bible tab and not yet shown or kept: the next lookup replaces it. */ draft?: boolean; /** The slide a scripture was last opened at, so the lineup names that verse. */ at?: number }
 export type Schedule = { id: string; name: string; items: ServiceItem[]; preset?: boolean }
 export type Transition = 'fade' | 'cut' | 'slide' | 'zoom' | 'blur'
 export type LogoPosition = 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left' | 'center'

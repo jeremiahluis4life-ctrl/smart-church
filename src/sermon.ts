@@ -28,7 +28,7 @@ export function tidied(raw: string, text: unknown) {
 export const words = (p: Part) => p.text ?? paragraphs(p.raw)
 export const clock = (secs: number) => { const s = Math.max(0, Math.floor(secs)), h = Math.floor(s / 3600), two = (n: number) => String(n).padStart(2, '0'); return h ? `${h}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}` }
 
-type State = { all: Sermon[]; /** the recording being made */ rec?: { id: string; at: number }; tidy: '' | 'busy' | 'failed' }
+type State = { all: Sermon[]; /** the recording being made */ rec?: { id: string; at: number }; tidy: '' | 'busy' | 'failed' | /** the AI's free allowance for today is used up */ 'spent' }
 let state: State = { all: [], tidy: '' }
 const subs = new Set<() => void>()
 const set = (p: Partial<State>) => { state = { ...state, ...p }; subs.forEach(f => f()) }
@@ -84,9 +84,9 @@ export async function tidy(id: string, upTo = 0) {
   for (let i = next(); i >= 0; i = next()) {
     const parts = state.all.find(s => s.id === id)!.parts, raw = parts[i].raw
     try {
-      const res = await fetch(AI_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clean: raw, before: i ? words(parts[i - 1]).slice(-300) : '' }), signal: AbortSignal.timeout(30_000) })
-      const out = res.ok ? await res.json() : {}
-      if (typeof out.text !== 'string') return set({ tidy: 'failed' }) // busy, offline, or a helper without this yet: the words stay as heard, and it's tried again later
+      const res = await fetch(AI_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clean: raw, before: i ? words(parts[i - 1]).slice(-300) : '', debug: true }), signal: AbortSignal.timeout(30_000) })
+      const out = await res.json()
+      if (typeof out.text !== 'string') return set({ tidy: spent(out.tried) ? 'spent' : 'failed' }) // busy, offline, or a helper without this yet: the words stay as heard, and it's tried again later
       const text = tidied(raw, out.text) ?? raw
       // Words added or typed while the AI was answering win.
       change(id, s => ({ ...s, parts: s.parts.map((p, k) => (k === i && p.text === undefined && p.raw === raw ? { ...p, text } : p)) }))
@@ -94,6 +94,13 @@ export async function tidy(id: string, upTo = 0) {
     if (next() >= 0) await new Promise(r => setTimeout(r, upTo ? 1500 : 5000)) // while the preacher is speaking, the helper stays free for verses
   }
   set({ tidy: '' })
+}
+/** Every AI model the helper tried ("gemini-3.1-flash-lite 429 day") has nothing left today. */
+export const spent = (tried?: string[]) => !!tried?.length && tried.every(t => t.endsWith('429 day'))
+/** When Google's daily allowance starts again, midnight in California, as this computer's time. */
+export function backAt(now = new Date()) {
+  const [h, m] = now.toLocaleTimeString('en-GB', { timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit' }).split(':').map(Number)
+  return new Date(now.getTime() + (24 * 60 - h * 60 - m) * 60_000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 }
 export type Bit = { is: 'same' | 'out' | 'in'; t: string }
 const same = (w: string) => w.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '') || w
@@ -116,11 +123,11 @@ export const changed = (p: Part) => { if (p.text === undefined) return []; const
 /** How many places changed: an old word and the new one in its place are one. */
 export const places = (parts: Part[]) => parts.reduce((n, p) => n + changed(p).filter((x, i, all) => x.is !== 'same' && (all[i - 1]?.is ?? 'same') === 'same').length, 0)
 
-/** The AI cleanup button: the whole sermon again, typed corrections included. `undo` puts it back as it was; `done` says whether the AI got through all of it. */
+/** The AI cleanup button: the whole sermon again, typed corrections included. `undo` puts it back as it was; `done` says why the AI stopped, or nothing when it got through all of it. */
 export function cleanAll(id: string) {
   const was = state.all.find(s => s.id === id)!.parts
   change(id, s => ({ ...s, parts: s.parts.map(p => ({ raw: words(p) })) }))
-  const done = tidy(id, was.length).then(() => state.tidy !== 'failed')
+  const done = tidy(id, was.length).then(() => state.tidy)
   const undo = () => change(id, s => ({ ...s, parts: s.parts.map((p, i) => {
     const w = was[i], more = w && p.raw.slice(words(w).length) // said since: kept
     return !w ? p : { ...w, raw: w.raw + more, ...(w.text !== undefined && { text: w.text + more }) }

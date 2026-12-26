@@ -46,7 +46,7 @@ export default function App() {
   const [slideWas, setLiveAt] = useSaved<At>('liveAt', null) // stays behind a camera, so Next goes on from there
   const [previewAt, setPreviewAt] = useState<At>(null)
   const heardAt = useRef<At>(null) // the Preview slide the AI put there, not the operator
-  const hear = (at: NonNullable<At>) => { heardAt.current = at; setPreviewAt(at) }
+  const hear = (at: NonNullable<At>) => { heardAt.current = at; setPreviewAt(at); setService(s => s.map(i => (i.id === at.itemId && i.kind === 'scripture' ? { ...i, at: at.index } : i))) }
   const [audioAt, setAudioAt] = useState<At>(null)
   const [mode, setMode] = useSaved<Mode>('mode', 'normal') // Logo/Black/Clear survive a reload until turned off
   // Everything on the screens is saved, so reloading the presenter mid-service doesn't blank the projector.
@@ -293,7 +293,7 @@ export default function App() {
     const draft = service.find(i => (into ? i.id === into : i.draft))
     const id = draft?.id ?? uid()
     const themeId = themes.some(t => t.id === settings.scriptureTheme) ? settings.scriptureTheme : themes[0].id
-    setService(s => [...s.filter(i => i.id !== id), { ...(draft ?? { id, themeId }), kind, title, slides, draft: !keep }]) // newest lookup sits at the end
+    setService(s => [...s.filter(i => i.id !== id), { ...(draft ?? { id, themeId }), kind, title, slides, draft: !keep, at: undefined }]) // newest lookup sits at the end
     setSelectedId(id)
     setPreviewAt({ itemId: id, index: 0 })
     if (keep) notify(`Added “${title}”`)
@@ -420,6 +420,13 @@ export default function App() {
   // Listening that was on before a reload comes back on by itself; only the AI button turns it off.
   useEffect(() => { if (localStorage.getItem('sc1:listenOn') && canListen()) listener.start(JSON.parse(localStorage.getItem('sc1:listenInput') ?? '""') || undefined) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (listener.status !== 'off' && !hymnal.length) import('./hymns').then(m => setHymnal(m.hymns)) }, [listener.status, hymnal.length])
+  // The lineup names the verse a chapter was last opened at, the live one first. A chapter only just added keeps its own name.
+  useEffect(() => {
+    for (const { itemId, index } of [liveAt?.itemId === previewAt?.itemId ? null : previewAt, liveAt].filter(a => !!a)) {
+      const i = service.find(x => x.id === itemId)
+      if (i?.kind === 'scripture' && i.at !== index && (index || i.at !== undefined)) updateItem(itemId, { at: index })
+    }
+  }, [previewAt, liveAt]) // eslint-disable-line react-hooks/exhaustive-deps
   const updateItem = (id: string, p: Partial<ServiceItem>) => setService(s => s.map(i => (i.id === id ? { ...i, ...p } : i)))
   // Text items are rebuilt from `source` when edited as a whole, so keep it in step.
   const setSlides = (item: ServiceItem, slides: Slide[]) => {
@@ -895,6 +902,15 @@ const KIND_ICON: Record<ServiceItem['kind'], IconName> = { song: 'music', script
 /** One short line under each service item, e.g. "Song · 6 slides". */
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
+/** "John 3:16" and "KJV": a whole chapter goes by the verse it was last opened at. */
+function itemName(item: ServiceItem): [string, string?] {
+  const s = item.kind === 'scripture' ? item.slides[item.at ?? 0] ?? item.slides[0] : undefined
+  const m = s?.kind === 'text' && s.label ? /^(.+? \d+:\d+(?:–\d+)?) (.+)$/.exec(s.label) : null
+  if (!m || !item.title.endsWith(` ${m[2]}`)) return [item.title]
+  const name = item.title.slice(0, -m[2].length - 1)
+  return [item.at === undefined || name.includes(':') ? name : m[1], m[2]]
+}
+
 function itemMeta(item: ServiceItem) {
   const n = item.slides.length, s0 = item.slides[0]
   const slides = `${n} slide${n === 1 ? '' : 's'}`
@@ -932,7 +948,7 @@ function ServiceList({ service, setService, selectedId, liveId, onSelect, notify
     <ol className={`service ${dragFrom !== null ? 'is-dragging' : ''}`} onDragLeave={e => !e.currentTarget.contains(e.relatedTarget as Node) && setDropAt(null)}>
       {service.map((item, i) => {
         const header = item.kind === 'header'
-        const live = item.id === liveId
+        const live = item.id === liveId, [name, bible] = itemName(item)
         return (
           <li key={item.id} draggable
             className={`service__item ${header ? 'is-header' : ''} ${item.id === selectedId ? 'is-selected' : ''} ${live ? 'is-live' : ''} ${liveIndex > i && !header ? 'is-done' : ''} ${dragFrom === i ? 'is-ghost' : ''} ${dropAt === i ? 'drop-before' : ''} ${dropAt === i + 1 && i === service.length - 1 ? 'drop-after' : ''}`}
@@ -956,7 +972,7 @@ function ServiceList({ service, setService, selectedId, liveId, onSelect, notify
                   <Icon name={KIND_ICON[item.kind]} size={16} />
                 </span>
                 <span className="service__text">
-                  <span className="service__title" title={item.title}>{item.title}</span>
+                  <span className="service__title" title={bible ? `${name} ${bible}` : name}>{name}{bible && <small> {bible}</small>}</span>
                   <span className="service__meta">{live ? <span className="service__live">Live</span> : null}{itemMeta(item)}</span>
                 </span>
               </button>
@@ -1019,7 +1035,7 @@ const isHeld = (s: Slide | undefined, held?: Held) => !!held && (s?.kind === 'we
 function SlideGrid({ held, video, onSeek, item, theme, startedAt, liveIndex, previewIndex, onClick, onZoom, onRemove, onAdd, notify }: { held?: Held; video: Live['video']; onSeek: (to: number) => void; notify: (text: string) => void; item: ServiceItem; theme: Theme; startedAt: number; liveIndex: number; previewIndex: number; onClick: (i: number) => void; onZoom: (i: number, edit?: boolean) => void; onRemove: (i: number) => void; onAdd: () => void }) {
   const grid = useRef<HTMLDivElement>(null)
   // Keep the highlighted slide in view, so a voice "verse 7" in a long chapter shows where it went.
-  useEffect(() => { grid.current?.querySelector('.is-preview, .is-live')?.scrollIntoView({ block: 'nearest', behavior: document.documentElement.dataset.motion === 'reduced' ? 'auto' : 'smooth' }) }, [previewIndex, liveIndex, item.id])
+  useEffect(() => { (grid.current?.querySelector('.is-preview, .is-live') ?? grid.current?.children[item.at ?? -1])?.scrollIntoView({ block: 'nearest', behavior: document.documentElement.dataset.motion === 'reduced' ? 'auto' : 'smooth' }) }, [previewIndex, liveIndex, item.id])
   if (item.kind === 'header') return <Empty title="Section divider" body="A label that splits your lineup into parts, like Worship or Sermon. It never shows on the screen, and stepping through skips it." />
   return (
     <div className={`grid ${item.slides.some(s => s.kind === 'web' && videoLink(s.url)) ? 'grid--video' : ''}`} ref={grid}>

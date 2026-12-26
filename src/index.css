@@ -961,6 +961,7 @@ button.mtile__name { padding: 0; text-align: left; cursor: text; } button.mtile_
 .service__icon { width: auto; height: auto; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
 .service__text { gap: 1px; }
 .service__title { font-weight: 550; line-height: 1.3; }
+.service__title small { font-size: 10px; font-weight: 500; color: var(--muted); }
 .service__meta { gap: 0; }
 .service__live { padding: 0; background: none; color: var(--live); font-weight: 650; }
 .service__live::after { content: '·'; color: var(--muted); margin: 0 5px; font-weight: 400; }

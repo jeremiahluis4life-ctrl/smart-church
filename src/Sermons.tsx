@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { Wave } from './Listen'
 import { Icon } from './icons'
-import { changed, cleanAll, clock, edit, hold, turnUp, places, recording, release, remove, rename, type Sermon, soundOnly, startRec, stopRec, tidy, useSermons, words } from './sermon'
+import { backAt, changed, cleanAll, clock, edit, hold, turnUp, places, recording, release, remove, rename, type Sermon, soundOnly, startRec, stopRec, tidy, useSermons, words } from './sermon'
 import { ask, counted } from './plan'
 import { Tag } from './Plans'
 import { Seg, Toggle, type Toast, Liquid } from './ui'
@@ -137,7 +137,8 @@ export function Sermons({ listening, notify, verses, setVerses }: { listening: b
     if (!ask('cleanup', s.id)) return
     setAsked(true); setShow(false); setDone(false)
     const { undo, done } = cleanAll(s.id)
-    if (!await done) return notify('The AI couldn’t finish. Your words are safe, try again in a moment')
+    const why = await done
+    if (why) return notify(why === 'spent' ? `Today’s free AI is used up. Cleanup works again at ${backAt()}. Your words are safe` : 'The AI couldn’t finish. Your words are safe, try again in a moment')
     counted(s.id)
     setShow(true); setDone(true)
     notify('AI cleanup is done', { label: 'Undo', run: undo })
@@ -177,7 +178,7 @@ export function Sermons({ listening, notify, verses, setVerses }: { listening: b
       </div>}
       {!!left && !working && (
         <p className="sermons__note" role="status">
-          {state === 'busy' ? `Cleaning up and arranging the words… ${left} ${left === 1 ? 'part' : 'parts'} left` : <>These words haven’t been cleaned up yet. <button className="sermons__link" onClick={() => ask('ai') && tidy(s.id, live ? 0 : Infinity)}>Try again</button></>}
+          {state === 'busy' ? `Cleaning up and arranging the words… ${left} ${left === 1 ? 'part' : 'parts'} left` : <>{state === 'spent' ? `Today’s free AI is used up. Cleanup works again at ${backAt()}.` : 'These words haven’t been cleaned up yet.'} <button className="sermons__link" onClick={() => ask('ai') && tidy(s.id, live ? 0 : Infinity)}>Try again</button></>}
         </p>
       )}
       {!left && !working && count > 0 && (
