@@ -2,8 +2,9 @@
 // Used by server.mjs (production) and by the Vite dev server (see vite.config.ts).
 import { randomBytes, randomInt } from 'node:crypto'
 import { networkInterfaces } from 'node:os'
-import * as stream from './stream.mjs'
+import { streamer } from './stream.mjs'
 
+const stream = streamer()
 export const PIN = process.env.SC_PIN || String(randomInt(1000, 10000))
 const clients = new Set()
 const KEY = randomBytes(9).toString('base64url') // in the code a phone scans to become a camera
@@ -163,6 +164,7 @@ export async function api(req, res, port) {
     if (what === '' && req.method === 'GET') return send(res, 200, stream.status()), true
     if (req.method !== 'POST') return send(res, 405, { error: 'POST only' }), true
     if (what === '/start') { const o = await readJson(req).catch(() => null), ok = !!o && stream.start(o); return send(res, ok ? 200 : 400, ok ? stream.status() : { error: 'check the stream key' }), true }
+    if (what === '/add') { const o = await readJson(req).catch(() => null), ok = !!o && stream.add(o); return send(res, ok ? 200 : 400, ok ? stream.status() : { error: 'check the stream key' }), true }
     if (what === '/stop') return stream.stop(), send(res, 200, stream.status()), true
     if (what === '/data') {
       const parts = []

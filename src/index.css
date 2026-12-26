@@ -288,7 +288,8 @@ kbd { min-width: 24px; height: 24px; padding: 0 7px; display: inline-grid; place
 .sound__meter.is-good { --c: var(--ok); }
 .sound__meter.is-high { --c: var(--live); }
 .sound__meter b { color: var(--text); }
-.sound__meter .liquid { --fill: var(--c); } .sound__meter .liquid i { transition: clip-path 0.12s linear, background-color 0.2s; }
+.sound__meter .liquid { --fill: var(--c); } .sound__meter .liquid i { transition: clip-path 0.06s linear, background-color 0.1s; }
+.sound__meter p { min-height: 3em; } /* two lines always, so nothing below jumps */
 .sound__words { color: var(--muted); overflow-wrap: anywhere; }
 .sound__found { display: flex; align-items: center; gap: 6px; font-weight: 550; }
 .sound__found .icon { color: var(--ok); }
@@ -309,6 +310,7 @@ kbd { min-width: 24px; height: 24px; padding: 0 7px; display: inline-grid; place
 .toggle.is-on span { transform: translateX(18px); }
 .select .dropdown__btn { height: 32px; min-width: 132px; justify-content: space-between; font-size: 14px; max-width: 220px; }
 .dropdown__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.select .dropdown__label { display: block; } /* so a long name ends in … */
 .dropdown__chev { flex-shrink: 0; }
 .select .dropdown__menu { right: 0; left: auto; min-width: 100%; }
 .icon { flex-shrink: 0; display: block; }
@@ -599,8 +601,28 @@ iframe.screen__media.is-gone { visibility: hidden; } /* cleared or blacked out: 
 .stream__site { display: grid; gap: 8px; }
 .stream__row { display: flex; align-items: center; gap: 10px; min-height: 32px; font-size: 13px; }
 .stream__row > :first-child { flex: 1; }
+.stream, .stream__sound { grid-template-columns: minmax(0, 1fr); } /* a long microphone name must not push the panel wider */
 .stream__row .select { min-width: 0; max-width: 65%; }
+.stream__row .dropdown__btn { max-width: 100%; }
 .stream__needs { margin: 0; font-size: 12px; }
+.stream__sound { display: grid; gap: 8px; }
+.stream__sound .btn { justify-self: start; }
+.stream__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.stream .sound__meter { min-height: 0; }
+.stream__fix { margin: 2px 0; border-radius: 20px; background: var(--sunk); box-shadow: inset 0 0 0 1px var(--line); } /* one box, so what opens clearly belongs to its title */
+.stream__fix > button { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 40px; padding: 0 14px; border: 0; border-radius: inherit; background: none; color: var(--text); font: inherit; font-size: 13px; font-weight: 550; cursor: pointer; }
+.stream__fix > button .icon { color: var(--muted); transition: transform 0.32s cubic-bezier(0.32, 0.72, 0, 1); } .stream__fix > button[aria-expanded='true'] .icon { transform: rotate(180deg); }
+.stream__fold { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 0.32s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.2s; }
+[aria-expanded='true'] + .stream__fold { grid-template-rows: 1fr; opacity: 1; }
+.stream__fold > div { display: grid; gap: 4px; min-height: 0; overflow: hidden; padding: 0 14px; }
+.stream__fold > div > :last-child { margin-bottom: 10px; }
+.stream__fix .stream__slide > :first-child { flex-basis: 70px; }
+.stream { container: stream / inline-size; }
+.stream__slide > :first-child { flex: 0 0 84px; }
+.stream__slide .size-slider { flex: 1; min-width: 0; }
+.stream__slide .size-slider input { width: 0; } /* a slider’s own width would push the panel wider */
+.stream__slide .size-slider__val { min-width: 50px; }
+@container stream (max-width: 230px) { .stream__slide { flex-wrap: wrap; row-gap: 0; } .stream__slide .size-slider { flex: 1 0 100%; } } /* a narrow window: the slider gets its own line */
 .cast-start { position: fixed; inset: 0; z-index: 50; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; background: rgb(0 0 0 / 0.8); color: #fff; text-align: center; }
 .cast-start p { margin: 0; font-size: 14px; }
 .stream__actions { display: flex; gap: 8px; flex-wrap: wrap; }

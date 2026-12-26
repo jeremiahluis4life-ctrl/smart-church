@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react'
 import { isScriptureLabel, seedThemes, type Slide } from './data'
 import { Screen, TitleText } from './Screen'
+import { OBS_TITLE } from './obs'
 import { type Live, mmss, useLive, useNow, useSpeaker, isFacebook } from './store'
 
 const full = () => document.documentElement.requestFullscreen?.().catch(() => {})
 /** An output fills its screen as soon as it opens, like pressing F11. The browser allows it only with the presenter's click passed on; if not, the first click or key here does it. The desktop app does it itself (electron/main.mjs). */
+/** The window OBS films: never full screen and always silent, as the projector or the presenter's window already plays the sound. */
+const forObs = new URLSearchParams(location.search).get('for') === 'obs'
 function useFull() {
   useEffect(() => {
-    if (!opener || navigator.userAgent.includes('Electron')) return
+    if (!opener || forObs || navigator.userAgent.includes('Electron')) return
     const once = () => { stop(); if (!document.fullscreenElement) full() }
     const stop = () => { removeEventListener('pointerdown', once); removeEventListener('keydown', key) }
     const key = (e: KeyboardEvent) => e.key !== 'Escape' && e.key !== 'F11' && once()
@@ -38,12 +41,20 @@ function NoFeed({ live }: { live: unknown }) {
 export function Output() {
   useFull()
   const live = useLive()
-  const sound = useSpeaker(!(live?.slide?.kind === 'web' && isFacebook(live.slide.url) && !navigator.userAgent.includes('Electron')))
-  if (live?.projectorLook === 'stage') return <Stage onProjector silent={!sound} />
+  useEffect(() => {
+    if (!forObs) return
+    document.title = OBS_TITLE
+    // Closed, minimised or, in a browser, fully covered: it is no longer drawn, so OBS films a frozen picture.
+    const gone = () => { if (document.hidden) opener?.dispatchEvent(new CustomEvent('sc-stream', { detail: 'OBS can’t see the picture. Its window was closed or is covered: press Show in OBS, and keep it in view.' })) }
+    document.addEventListener('visibilitychange', gone)
+    return () => document.removeEventListener('visibilitychange', gone)
+  }, [])
+  const sound = useSpeaker(!forObs && !(live?.slide?.kind === 'web' && isFacebook(live.slide.url) && !navigator.userAgent.includes('Electron')))
+  if (live?.projectorLook === 'stage' && !forObs) return <Stage onProjector silent={!sound} />
   return (
-    <div className="fullscreen" onDoubleClick={full}>
+    <div className="fullscreen" onDoubleClick={forObs ? undefined : full}>
       <NoFeed live={live} />
-      <Screen {...mainScreen(live, !sound)} />
+      <Screen {...mainScreen(live, forObs || !sound)} />
     </div>
   )
 }

@@ -11,11 +11,15 @@ const home = `http://localhost:${PORT}/`
 // No background slowdown: the presenter keeps listening (and countdowns keep time) while another window is in front.
 const win = { backgroundColor: '#0b0d12', autoHideMenuBar: true, webPreferences: { backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' }, icon: fileURLToPath(new URL('../build/icon.png', import.meta.url)) }
 
+const isObs = url => new URL(url).searchParams.get('for') === 'obs'
+// Windows stops drawing a window that others cover, and OBS would film a frozen picture.
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
 /** Every output fills its display: the one asked for with left/top, else the projector on the second display, the stage on a third, and otherwise the main one. */
 function onScreen(url, features = '') {
   const f = Object.fromEntries(features.split(',').map(kv => kv.trim().split('=')))
   const view = new URL(url).searchParams.get('view')
   if (view === 'stream') return { show: false, useContentSize: true, enableLargerThanScreen: true, minimizable: false } // films itself out of sight, see src/Broadcast.tsx
+  if (isObs(url)) return { width: 1280, height: 720, useContentSize: true, minimizable: false } // OBS films it, so it is never minimised
   if (!['output', 'stage', 'lower'].includes(view)) return {}
   const main = screen.getPrimaryDisplay(), others = screen.getAllDisplays().filter(x => x.id !== main.id)
   const d = f.left !== undefined ? screen.getDisplayNearestPoint({ x: Number(f.left) + 10, y: Number(f.top) + 10 }) : others[['output', 'stage'].indexOf(view)] ?? main
@@ -38,7 +42,7 @@ function open() {
   // Projector, stage and lower-third windows open as app windows; any other site opens in the browser.
   w.webContents.setWindowOpenHandler(({ url, features }) => url.startsWith(home) ? { action: 'allow', overrideBrowserWindowOptions: { ...win, ...onScreen(url, features) } } : (shell.openExternal(url), { action: 'deny' }))
   const onProjector = keepOnProjector(screen)
-  w.webContents.on('did-create-window', (o, { url }) => (isStream(url) ? startStream(o) : onProjector(o)))
+  w.webContents.on('did-create-window', (o, { url }) => (isStream(url) ? startStream(o) : isObs(url) || onProjector(o)))
   w.webContents.on('did-create-window', o => o.webContents.on('before-input-event', (_e, k) => { if (k.type === 'keyDown' && k.key === 'Escape' && o.isFullScreen()) o.setFullScreen(false) })) // F11 fills it again
   w.on('closed', () => app.quit()) // the projector and stage windows close with the presenter
   w.maximize()

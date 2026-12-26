@@ -1,5 +1,5 @@
 /** Turns the live screen and its sound into H.264 and AAC and hands them to the local server. In a worker because a page's own timers slow down when another window covers it. */
-type Job = { id: string; video: ReadableStream<VideoFrame>; audio: ReadableStream<AudioData>; width: number; height: number; fps: number; bitrate: number }
+type Job = { id: string; video: ReadableStream<VideoFrame>; audio: ReadableStream<AudioData>; width: number; height: number; fps: number; bitrate: number; /** the website: where the helper is, and which sites */ relay?: { line: string; sites: Record<string, string> } }
 
 const parts: Uint8Array[] = []
 let level = 0
@@ -23,7 +23,7 @@ const plain = (b: Uint8Array) => {
 const setup = (d?: AllowSharedBufferSource) => d && (ArrayBuffer.isView(d) ? new Uint8Array(d.buffer as ArrayBuffer, d.byteOffset, d.byteLength) : new Uint8Array(d as ArrayBuffer)).slice()
 const fail = (e: unknown) => postMessage({ problem: e instanceof Error ? e.message : String(e) })
 
-onmessage = async ({ data: { id, video, audio, width, height, fps, bitrate } }: MessageEvent<Job>) => {
+onmessage = async ({ data: { id, video, audio, width, height, fps, bitrate, relay } }: MessageEvent<Job>) => {
   const start = performance.now(), now = () => (performance.now() - start) * 1000
   const canvas = new OffscreenCanvas(width, height), g = canvas.getContext('2d', { alpha: false, willReadFrequently: true })! // in normal memory: pictures drawn on the graphics card can get stuck on their way to the encoder
 
@@ -95,6 +95,7 @@ onmessage = async ({ data: { id, video, audio, width, height, fps, bitrate } }: 
     }
   })().catch(fail)
 
+  if (relay) { await overRelay(relay, id, { width, height, fps, bitrate }); clearInterval(draw); return postMessage({ over: true }) }
   // Handed over in order, one parcel at a time.
   let misses = 0
   for (;;) {
@@ -108,4 +109,55 @@ onmessage = async ({ data: { id, video, audio, width, height, fps, bitrate } }: 
   }
   clearInterval(draw)
   postMessage({ over: true })
+}
+
+/** The website's way: one line to the helper online. It is opened again whenever the internet drops, and the helper keeps the sites waiting meanwhile. */
+function overRelay({ line, sites }: { line: string; sites: Record<string, string> }, id: string, format: { width: number; height: number; fps: number; bitrate: number }) {
+  return new Promise<void>(done => {
+    const windows = new BroadcastChannel('smat-stream')
+    let going: number[] = [] // when each parcel left that has not arrived yet. The browser's own count leaves out what the computer itself holds back.
+    let ws: WebSocket, open = false, tries = 0, over = false, skipping = false, dropped = false, loud = 0, heard = Date.now(), air: Record<string, any> = { on: true, id, since: Date.now(), level: 0, sites: Object.fromEntries(Object.keys(sites).map(n => [n, { state: 'connecting', why: '', slow: false }])) }
+    const setups = new Map<number, Uint8Array>() // said only once by the encoders, and needed again after a new start
+    const tell = () => { windows.postMessage({ ...air, level: loud }); loud = 0; dropped = false }
+    const end = () => { if (over) return; over = true; clearInterval(beat); clearInterval(send); ws.close(); windows.postMessage({ ...air, on: false }); windows.close(); done() }
+    const connect = () => {
+      open = false
+      const mine = ws = new WebSocket(line)
+      mine.onopen = () => { tries = 0; going = []; open = true; heard = Date.now(); skipping = true; ws.send(JSON.stringify({ do: 'start', id, sites, format })); if (setups.size) { ws.send(join([...setups.values()])); going.push(heard) } }
+      mine.onmessage = ({ data }) => {
+        heard = Date.now()
+        const s = JSON.parse(data)
+        if (s === 1) return void going.shift()
+        if (s.error) { postMessage({ problem: s.error }); return end() }
+        air = { ...s, since: air.since }
+        if (!s.on) end()
+      }
+      mine.onclose = () => { if (mine !== ws || over) return; open = false; air = { ...air, sites: Object.fromEntries(Object.entries<any>(air.sites).map(([n, x]) => [n, x.state === 'refused' || x.state === 'ended' ? x : { ...x, state: 'reconnecting', why: 'offline' }])) }; setTimeout(() => { if (!over) connect() }, Math.min(2000, 500 * 2 ** tries++)) }
+    }
+    windows.onmessage = ({ data }) => {
+      if (data.do === 'stop') { if (open) ws.send('{"do":"stop"}'); setTimeout(end, open ? 1500 : 0) }
+      if (data.do === 'add') { sites = { ...sites, [data.name]: data.key }; if (open) ws.send(JSON.stringify(data)) }
+    }
+    connect()
+    const beat = setInterval(() => {
+      if (open && (Date.now() - heard > 9000 || Date.now() - going[0] > 20_000)) { ws.onclose?.(new CloseEvent('close')); return } // a dead line says nothing at all
+      if (dropped) air = { ...air, sites: Object.fromEntries(Object.entries<any>(air.sites).map(([n, x]) => [n, { ...x, slow: true }])) }
+      tell()
+    }, 1000)
+    const send = setInterval(() => {
+      loud = Math.max(loud, level); level = 0
+      const late = Date.now() - going[0] > 3000, go: Uint8Array[] = []
+      for (const p of parts.splice(0)) {
+        const kind = p[0]
+        if (kind === 0 || kind === 3) setups.set(kind, p)
+        if (!open) continue // the helper starts again on a whole picture
+        // The internet is slower than the stream: leave out pictures up to the next whole one, never the sound.
+        if (kind === 1) skipping = late
+        else if (kind === 2 && late) skipping = true
+        if ((kind === 1 || kind === 2) && skipping) { dropped ||= late; continue }
+        go.push(p)
+      }
+      if (go.length) { ws.send(join(go)); going.push(Date.now()) }
+    }, 120)
+  })
 }

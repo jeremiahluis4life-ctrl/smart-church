@@ -1,6 +1,6 @@
 // Settings → AI: pick the input, see how strong the sound is, test what the AI hears, and how to plug a church's sound in.
 import { ask } from './plan'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from './icons'
 import { useListener } from './listening'
 import { useSaved } from './store'
@@ -79,15 +79,21 @@ const SAYS = {
 } as const
 
 /** The sound as it arrives, before the app levels it: that's what the church can fix. */
-function Meter({ input }: { input: string }) {
-  const [now, setNow] = useState<{ bar: number; is: keyof typeof SAYS }>({ bar: 0, is: 'none' })
+export function Meter({ input, gain = 1, tips }: { input: string; /** the volume set in the app */ gain?: number; /** said in place of the words about the AI */ tips?: Record<keyof typeof SAYS, string> }) {
+  const [now, setNow] = useState<{ bar: number; is: keyof typeof SAYS }>({ bar: 0, is: 'none' }), [plugs, setPlugs] = useState(0), by = useRef(gain)
+  by.current = gain
+  useEffect(() => { // plugged back in
+    const md = navigator.mediaDevices, on = () => setPlugs(n => n + 1)
+    md.addEventListener('devicechange', on)
+    return () => md.removeEventListener('devicechange', on)
+  }, [])
   useEffect(() => {
     let done = () => {}, off = false
     navigator.mediaDevices.getUserMedia({ audio: { deviceId: input ? { exact: input } : undefined, channelCount: { ideal: 2 }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } }).then(stream => {
       const ctx = new AudioContext(), split = ctx.createChannelSplitter(2)
       ctx.createMediaStreamSource(stream).connect(split)
       const sides = [0, 1].map(i => { const a = ctx.createAnalyser(); split.connect(a, i); return a }), d = new Float32Array(2048)
-      let voice = 0, clipped = 0
+      let voice = 0, clipped = 0, heard = 0
       const t = setInterval(() => {
         let rms = 0, peak = 0
         for (const a of sides) {
@@ -96,20 +102,22 @@ function Meter({ input }: { input: string }) {
           for (const x of d) { s += x * x; peak = Math.max(peak, Math.abs(x)) }
           rms = Math.max(rms, Math.sqrt(s / d.length))
         }
-        voice = Math.max(rms, voice * 0.97) // pauses between words don't count as quiet
+        if (rms >= 0.002) { voice = Math.max(rms, voice * 0.6); heard = Date.now() } else if (Date.now() - heard > 500) voice = 0 // the gaps between words don't count as no sound
         if (peak > 0.985) clipped = Date.now()
-        setNow({ bar: Math.max(0, Math.min(1, 1 + Math.log10(rms || 1e-6) / 3)), is: Date.now() - clipped < 2000 ? 'high' : voice < 0.002 ? 'none' : voice < 0.012 ? 'low' : 'good' })
-      }, 100)
+        const loud = voice * by.current
+        rms *= by.current
+        setNow({ bar: Math.max(0, Math.min(1, 1 + Math.log10(rms || 1e-6) / 3)), is: Date.now() - clipped < 400 ? 'high' : voice < 0.002 ? 'none' : loud < 0.012 ? 'low' : 'good' })
+      }, 50)
       done = () => { clearInterval(t); ctx.close().catch(() => {}); stream.getTracks().forEach(x => x.stop()) }
       if (off) done()
     }).catch(() => {}) // the test itself says when the input can't be opened
     return () => { off = true; done() }
-  }, [input])
+  }, [input, plugs])
   const [title, tip] = SAYS[now.is]
   return (
     <div className={`sound__meter is-${now.is}`}>
       <Liquid p={now.bar} />
-      <p role="status"><b>{title}</b> {tip}</p>
+      <p role="status"><b>{title}</b> {tips?.[now.is] ?? tip}</p>
     </div>
   )
 }

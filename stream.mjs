@@ -159,51 +159,65 @@ class Site {
     clearTimeout(this.retry)
     if (this.live) { this.socket.write(chunks(3, 20, 0, 0, Buffer.concat([pack('FCUnpublish', 6, null, this.key)]))); this.socket.write(chunks(3, 20, 0, 0, pack('deleteStream', 7, null, this.stream))) }
     this.socket.end()
-    setTimeout(s => s.destroy(), 2000, this.socket).unref()
+    setTimeout(s => s.destroy(), 2000, this.socket).unref?.()
     this.say(state)
   }
 }
 
-let show = null, tell = () => {}
-/** What the presenter's window shows. Never holds a key. */
-export const status = () => ({ on: !!show && !show.over, id: show?.id, since: show?.since, level: show?.level ?? 0, sites: Object.fromEntries((show?.sites ?? []).map(s => [s.name, { state: s.state, why: s.why, slow: s.dropped > (s.seen ?? 0) }])) })
-export const onStatus = f => { tell = f }
-
 const clean = k => typeof k === 'string' && /^[\x21-\x7e]{4,400}$/.test(k.trim()) ? k.trim() : null
-export function start({ id, sites, format }) {
-  const to = Object.entries(sites ?? {}).filter(([n, k]) => Object.hasOwn(SERVERS, n) && clean(k)), f = format ?? {}
-  if (!/^[\w-]{6,40}$/.test(id) || !to.length || ![f.width, f.height, f.fps, f.bitrate].every(n => Number.isFinite(n) && n > 0)) return false
-  stop()
-  const s = show = { id, format: f, since: Date.now(), fed: Date.now(), level: 0, sites: [], video: null, audio: null }
-  s.sites = to.map(([name, key]) => new Site(name, clean(key), s, () => show === s && tell(status())))
-  s.watch = setInterval(() => {
-    if (Date.now() - s.fed > 15_000 || s.sites.every(x => x.over)) return stop() // its window is gone, or no site takes it
-    tell(status())
-    s.level = 0 // the loudest since last time
-    for (const x of s.sites) x.seen = x.dropped
-  }, 2000)
-  tell(status())
-  return true
-}
-export function stop() {
-  if (!show || show.over) return
-  show.over = true
-  clearInterval(show.watch)
-  for (const x of show.sites) if (!x.over) x.end()
-  tell(status())
-}
 
-/** Pictures and sound from the stream window: [kind, time in ms, length, bytes] again and again. Kinds: 0 video setup, 1 whole picture, 2 changes, 3 sound setup, 4 sound. */
-export function feed(id, buf, level) {
-  const s = show
-  if (!s || s.over || s.id !== id) return false
-  s.fed = Date.now(); s.level = Math.max(s.level, Number(level) || 0)
-  for (let i = 0; i + 9 <= buf.length;) {
-    const kind = buf[i], ts = buf.readUInt32BE(i + 1), n = buf.readUInt32BE(i + 5), data = buf.subarray(i + 9, i += 9 + n)
-    if (data.length !== n) break
-    if (kind === 0) { s.video = Buffer.from(data); for (const x of s.sites) if (x.live && x.base !== null) x.write(9, Math.max(0, ts - x.base), Buffer.concat([Buffer.from([0x17, 0, 0, 0, 0]), s.video])) }
-    else if (kind === 3) s.audio = Buffer.from(data)
-    else for (const x of s.sites) if (!x.over) x.send(kind, ts, data)
+/** One church's stream. The Windows app has one; the website's helper (relay/worker.mjs) has one for each church. */
+export function streamer() {
+  let show = null, tell = () => {}
+  /** What the presenter's window shows. Never holds a key. */
+  const status = () => ({ on: !!show && !show.over, id: show?.id, since: show?.since, level: show?.level ?? 0, sites: Object.fromEntries((show?.sites ?? []).map(s => [s.name, { state: s.state, why: s.why, slow: s.dropped > (s.seen ?? 0) }])) })
+  const onStatus = f => { tell = f }
+
+  const join = (s, name, key) => new Site(name, clean(key), s, () => show === s && tell(status()))
+  function start({ id, sites, format }) {
+    const to = Object.entries(sites ?? {}).filter(([n, k]) => Object.hasOwn(SERVERS, n) && clean(k)), f = format ?? {}
+    if (!/^[\w-]{6,40}$/.test(id) || !to.length || ![f.width, f.height, f.fps, f.bitrate].every(n => Number.isFinite(n) && n > 0)) return false
+    stop()
+    const s = show = { id, format: f, since: Date.now(), fed: Date.now(), level: 0, sites: [], video: null, audio: null }
+    s.sites = to.map(([name, key]) => join(s, name, key))
+    s.watch = setInterval(() => {
+      if (Date.now() - s.fed > 15_000 || s.sites.every(x => x.over)) return stop() // its window is gone, or no site takes it
+      tell(status())
+      s.level = 0 // the loudest since last time
+      for (const x of s.sites) x.seen = x.dropped
+    }, 2000)
+    tell(status())
+    return true
   }
-  return true
+  /** Another site during the stream, or one again whose key was refused. */
+  function add({ name, key }) {
+    const s = show
+    if (!s || s.over || !Object.hasOwn(SERVERS, name) || !clean(key) || s.sites.some(x => x.name === name && !x.over)) return false
+    s.sites = [...s.sites.filter(x => x.name !== name), join(s, name, key)]
+    tell(status())
+    return true
+  }
+  function stop() {
+    if (!show || show.over) return
+    show.over = true
+    clearInterval(show.watch)
+    for (const x of show.sites) if (!x.over) x.end()
+    tell(status())
+  }
+
+  /** Pictures and sound from the stream window: [kind, time in ms, length, bytes] again and again. Kinds: 0 video setup, 1 whole picture, 2 changes, 3 sound setup, 4 sound. */
+  function feed(id, buf, level) {
+    const s = show
+    if (!s || s.over || s.id !== id) return false
+    s.fed = Date.now(); s.level = Math.max(s.level, Number(level) || 0)
+    for (let i = 0; i + 9 <= buf.length;) {
+      const kind = buf[i], ts = buf.readUInt32BE(i + 1), n = buf.readUInt32BE(i + 5), data = buf.subarray(i + 9, i += 9 + n)
+      if (data.length !== n) break
+      if (kind === 0) { if (s.video?.equals(data)) continue; s.video = Buffer.from(data); for (const x of s.sites) if (x.live && x.base !== null) x.write(9, Math.max(0, ts - x.base), Buffer.concat([Buffer.from([0x17, 0, 0, 0, 0]), s.video])) }
+      else if (kind === 3) s.audio = Buffer.from(data)
+      else for (const x of s.sites) if (!x.over) x.send(kind, ts, data)
+    }
+    return true
+  }
+  return { status, onStatus, start, add, stop, feed }
 }

@@ -29,3 +29,5 @@ site/.taste-skill
 site/app
 site/assets/kjv
 site/shots
+
+.wrangler/

@@ -212,7 +212,7 @@ export function SettingsPanel({ settings, setSettings, usage, setUsage, setMedia
             {!server && <p className="set-note">OBS gets slides from the SMΛT Church Windows app, so keep the app open on this computer while you stream. These addresses work in OBS as soon as it is open.</p>}
             {([['OBS full slides', 'output', 'obs'], ['OBS lyrics overlay', 'lower', 'lower'], ['OBS stage display', 'stage', 'stage']] as const).map(([label, view, f]) => (
               // The Windows app always serves on port 5174, so the address is the same with or without it open here.
-              <Row key={view} label={label} f={f} hint="In OBS: Sources › + › Browser, paste this, set 1920 × 1080." stack><Copy text={`${server?.urls[0]?.replace(/\/\/[^:]+/, '//localhost') ?? 'http://localhost:5174'}/?view=${view}`} f={f} notify={notify} /></Row>
+              <Row key={view} label={label} f={f} hint={view === 'output' ? 'Easier: Show in OBS, under More › Stream, which also carries cameras and uploads. This address shows slides only.' : 'In OBS: Sources › + › Browser, paste this, set 1920 × 1080.'} stack><Copy text={`${server?.urls[0]?.replace(/\/\/[^:]+/, '//localhost') ?? 'http://localhost:5174'}/?view=${view}`} f={f} notify={notify} /></Row>
             ))}
             {server && <Row label="Stream Deck / Companion" f="deck" hint="HTTP GET; also prev, black, clear, logo." stack><Copy text={`/api/cmd/next?pin=${server.pin}`} f="deck" notify={notify} /></Row>}
             <Row label="MIDI control" f="deck" hint="C4 next · B3 back · C♯4 black · D4 clear · D♯4 logo">
