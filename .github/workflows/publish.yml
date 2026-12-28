@@ -10,7 +10,7 @@ on:
 permissions:
   contents: read
 env:
-  CODE: jeremiahluis4life-ctrl/smart-church
+  CODE: jeremiahluis4life-ctrl/smart-church-code
 jobs:
   site:
     if: inputs.site
