@@ -1,0 +1,23 @@
+name: Check the public links
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          W=https://jeremiahluis4life-ctrl.github.io/smart-church; G=https://github.com/jeremiahluis4life-ctrl
+          fail=0; get() { c=$(curl -sL -o out -w '%{http_code}' "$1?n=$RANDOM"); echo "$c $(stat -c %s out) $1"; [ "$c" = "${2:-200}" ] || fail=1; }
+          get $W/; grep -q 'releases/latest/download/SMAT-Church-Setup.exe' out || fail=1
+          grep -oE '(src|href)="(\./)?assets/[^"]+' out | sed -E 's/.*"(\.\/)?//' | sort -u | while read -r a; do get "$W/$a"; done
+          get $W/app/; js=$(grep -oE 'assets/index-[^"]+\.js' out | head -1); [ -n "$js" ] || fail=1; get "$W/app/$js"
+          get $W/app/phone.html; get $W/app/bibles/KJV.json; get $W/assets/kjv/JHN.json; get $W/share.jpg
+          get $G/smart-church/releases/latest/download/latest.yml; cat out
+          size=$(awk '/^ *size:/{print $2; exit}' out); sum=$(awk '/^sha512:/{print $2; exit}' out)
+          get $G/smart-church/releases/latest/download/SMAT-Church-Setup.exe
+          [ "$(stat -c %s out)" = "$size" ] && [ "$(openssl dgst -sha512 -binary out | base64 -w0)" = "$sum" ] && echo "installer matches latest.yml" || { echo "installer does not match"; fail=1; }
+          curl -sL $G/smart-church/releases.atom | grep -o '<title>[^<]*' | head -3
+          echo "code repository, 404 means private: $(curl -s -o /dev/null -w '%{http_code}' $G/smart-church-code)"
+          exit $fail

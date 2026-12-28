@@ -1,0 +1,57 @@
+name: Publish
+# Builds the website and the Windows app from the private code. CODE_KEY can only read that code.
+# Run by hand: gh workflow run publish.yml -f ref=v1.0.40. For the installer, first make a draft release with that tag.
+on:
+  workflow_dispatch:
+    inputs:
+      ref: { description: 'Tag or commit of the code', required: true, default: main }
+      site: { description: 'Website and web app', type: boolean, default: true }
+      windows: { description: 'Windows installer (ref must be a tag)', type: boolean, default: true }
+permissions:
+  contents: read
+env:
+  CODE: jeremiahluis4life-ctrl/smart-church
+jobs:
+  site:
+    if: inputs.site
+    runs-on: ubuntu-latest
+    permissions: { contents: read, pages: write, id-token: write }
+    concurrency: { group: pages, cancel-in-progress: true }
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: '${{ env.CODE }}', ref: '${{ inputs.ref }}', ssh-key: '${{ secrets.CODE_KEY }}', persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: npm test
+      - run: npx vite build
+      - run: node site/books.mjs
+      - run: mkdir _site && cp -r site/index.html site/favicon.svg site/share.jpg site/img site/assets _site/ && cp -r dist _site/app
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: _site }
+      - id: deployment
+        uses: actions/deploy-pages@v4
+  windows:
+    if: inputs.windows
+    runs-on: windows-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: '${{ env.CODE }}', ref: '${{ inputs.ref }}', ssh-key: '${{ secrets.CODE_KEY }}', persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npx electron-builder --win --publish never
+      # The release goes public only once the installer and latest.yml (which tells installed apps about it) are in it
+      - shell: bash
+        env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}', TAG: '${{ inputs.ref }}' }
+        run: |
+          gh release upload "$TAG" release/SMAT-Church-Setup.exe release/SMAT-Church-Setup.exe.blockmap release/latest.yml --clobber
+          gh release edit "$TAG" --draft=false --latest
