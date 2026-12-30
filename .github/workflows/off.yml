@@ -1,0 +1,21 @@
+name: Switch the website off
+# Puts a blank page where the website and the web app were. To bring them back: gh workflow run publish.yml -f ref=v1.0.58 -f windows=false
+on:
+  workflow_dispatch:
+permissions: { contents: read, pages: write, id-token: write }
+concurrency: { group: pages, cancel-in-progress: true }
+jobs:
+  blank:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      # The same blank page answers every address, the phone's pages too
+      - run: |
+          mkdir -p _site/app
+          echo '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="robots" content="noindex"><title>SMΛT Church</title><style>html{background:#000}</style></html>' | tee _site/index.html _site/404.html _site/app/index.html _site/app/phone.html _site/app/facebook.html
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: _site }
+      - id: deployment
+        uses: actions/deploy-pages@v4
